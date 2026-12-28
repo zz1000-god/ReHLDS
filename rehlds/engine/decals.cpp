@@ -148,12 +148,12 @@ qboolean Draw_CustomCacheWadInit(int cacheMax, cachewad_t *wad, void *raw, int n
 		Con_Printf("Custom file has bogus lump size %i\n", lump_p->size);
 		return FALSE;
 	}
-	if (lump_p->filepos < sizeof(wadinfo_t))
+	if (lump_p->filepos < (int)sizeof(wadinfo_t) || lump_p->filepos > header.infotableofs)
 	{
 		Con_Printf("Custom file has bogus lump offset %i\n", lump_p->filepos);
 		return FALSE;
 	}
-	if (lump_p->size + lump_p->filepos > header.infotableofs)
+	if (lump_p->size > header.infotableofs - lump_p->filepos)
 	{
 		Con_Printf("Custom file has bogus lump %i\n", 0);
 		return FALSE;
