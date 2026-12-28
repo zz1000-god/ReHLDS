@@ -267,6 +267,7 @@ jobs:
           fetch-depth: 0
 
       - name: GPG Import
+        if: false
         run: |
           echo "${{ secrets.PUB_ASC }}" > "${{ secrets.PUB_ASC_FILE }}"
           echo "${{ secrets.KEY_ASC }}" > "${{ secrets.KEY_ASC_FILE }}"
