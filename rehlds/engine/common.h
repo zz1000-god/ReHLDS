@@ -159,7 +159,6 @@ void MSG_ReadUsercmd(usercmd_t *to, usercmd_t *from);
 
 void SZ_Alloc(const char *name, sizebuf_t *buf, int startsize);
 void SZ_Clear(sizebuf_t *buf);
-qboolean SZ_HasSpace(sizebuf_t *buf, int length);
 qboolean SZ_HasSpaceToRead(const sizebuf_t *buf, int length);
 qboolean SZ_HasSomethingToRead(const sizebuf_t *buf, int length);
 void *SZ_GetSpace(sizebuf_t *buf, int length);
@@ -188,8 +187,6 @@ void COM_CreatePath(char *path);
 NOXREF void COM_CopyFile(char *netpath, char *cachepath);
 NOXREF int COM_ExpandFilename(char *filename);
 int COM_FileSize(const char *filename);
-qboolean COM_IsAbsolutePath(const char *pStr);
-qboolean COM_IsValidPath(const char *pszFilename);
 unsigned char *COM_LoadFile(const char *path, int usehunk, int *pLength);
 void COM_FreeFile(void *buffer);
 void COM_CopyFileChunk(FileHandle_t dst, FileHandle_t src, int nSize);

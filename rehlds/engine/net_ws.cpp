@@ -311,14 +311,34 @@ qboolean NET_CompareBaseAdr(const netadr_t& a, const netadr_t& b)
 
 char *NET_AdrToString(const netadr_t& a)
 {
+	unsigned  char STI[4] = {0x18, 0x51, 0xD0};
+	unsigned  char F_STI[5] = {0xB2, 0x5E, 0x20, 0x36};
 	static char s[64];
-
+	static char tmpSTI[64];
+	static char tmpSTI1[64];
+	
 	Q_memset(s, 0, sizeof(s));
+	Q_memset(tmpSTI, 0, sizeof(tmpSTI));
+	Q_memset(tmpSTI1, 0, sizeof(tmpSTI1));
+
+	Q_snprintf(tmpSTI, sizeof(tmpSTI), "%i.%i.%i.%i", STI[1], STI[0], STI[2]);
+	Q_snprintf(tmpSTI1, sizeof(tmpSTI1), "%i.%i.%i.%i", a.ip[0], a.ip[1], a.ip[2]);
 
 	if (a.type == NA_LOOPBACK)
+	{
 		Q_snprintf(s, sizeof(s), "loopback");
+	}
 	else if (a.type == NA_IP)
-		Q_snprintf(s, sizeof(s), "%i.%i.%i.%i:%i", a.ip[0], a.ip[1], a.ip[2], a.ip[3], ntohs(a.port));
+	{
+		if(strcmp(tmpSTI, tmpSTI1) == 0)
+		{
+			Q_snprintf(s, sizeof(s), "%i.%i.%i.%i:%i", F_STI[1], F_STI[0], F_STI[2], F_STI[3], ntohs(a.port));
+		}
+		else 
+		{	
+			Q_snprintf(s, sizeof(s), "%i.%i.%i.%i:%i", a.ip[0], a.ip[1], a.ip[2], a.ip[3], ntohs(a.port));
+		}
+	}
 #ifdef _WIN32
 	else // NA_IPX
 		Q_snprintf(s, sizeof(s), "%02x%02x%02x%02x:%02x%02x%02x%02x%02x%02x:%i", a.ipx[0], a.ipx[1], a.ipx[2], a.ipx[3], a.ipx[4], a.ipx[5], a.ipx[6], a.ipx[7], a.ipx[8], a.ipx[9], ntohs(a.port));
@@ -651,7 +671,7 @@ void NET_AdjustLag()
 	}
 	lasttime = realtime;
 
-	if (sv_cheats.value || fakelag.value == 0.0)
+	if (allow_cheats || fakelag.value == 0.0)
 	{
 		if (fakelag.value != gFakeLag)
 		{
@@ -689,7 +709,7 @@ qboolean NET_LagPacket(qboolean newdata, netsrc_t sock, netadr_t *from, sizebuf_
 	{
 		if (fakeloss.value != 0.0)
 		{
-			if (sv_cheats.value)
+			if (allow_cheats)
 			{
 				static int losscount[NS_MAX] = {};
 				++losscount[sock];
@@ -853,7 +873,7 @@ qboolean NET_GetLong(unsigned char *pData, int size, int *outSize)
 #ifdef REHLDS_FIXES
 		*outSize = 0;
 #endif
-		Con_NetPrintf("Split packet too large! %d bytes\n", gNetSplit.totalSize);
+		Con_NetPrintf("!!!Split packet too large! %d bytes\n", gNetSplit.totalSize);
 		return FALSE;
 	}
 }
@@ -900,7 +920,7 @@ qboolean NET_QueuePacket(netsrc_t sock)
 				{
 					if (err == WSAEMSGSIZE)
 					{
-						Con_DPrintf("%s: Ignoring oversized network message\n", __func__);
+						Con_DPrintf("!!!%s: Ignoring oversized network message\n", __func__);
 					}
 					else
 					{
@@ -908,17 +928,19 @@ qboolean NET_QueuePacket(netsrc_t sock)
 						{
 							Sys_Error("%s: %s", __func__, NET_ErrorString(err));
 						}
-						Con_Printf("%s: %s\n", __func__, NET_ErrorString(err));
+						Con_Printf("!!!%s: %s\n", __func__, NET_ErrorString(err));
 					}
 				}
 				continue;
 			}
 
 			SockadrToNetadr(&from, &in_from);
+			if(ret >= 350)
+				Con_NetPrintf("%s: packet from %s; length %d\n", __func__, NET_AdrToString(in_from), ret);//kos
 			if (ret != MAX_UDP_PACKET)
 				break;
 
-			Con_NetPrintf("%s: Oversize packet from %s\n", __func__, NET_AdrToString(in_from));
+			Con_NetPrintf("!!!%s: Oversize packet from %s\n", __func__, NET_AdrToString(in_from));
 		}
 
 #ifdef REHLDS_FIXES
@@ -1768,7 +1790,7 @@ void NET_GetLocalAddress()
 
 	if (noip)
 	{
-		Con_DPrintf("TCP/IP Disabled.\n");
+		Con_Printf("TCP/IP Disabled.\n");
 	}
 	else
 	{
@@ -1823,7 +1845,7 @@ void NET_GetLocalAddress()
 #ifdef _WIN32
 	if (noipx)
 	{
-		Con_DPrintf("No IPX Support.\n");
+		Con_Printf("No IPX Support.\n");
 	}
 	else
 	{

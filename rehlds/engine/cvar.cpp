@@ -32,8 +32,7 @@
 	All cvar names are case insensitive! Values not.
 */
 
-cvar_t *cvar_vars = NULL;
-cvarhook_t *cvar_hooks = NULL;
+cvar_t *cvar_vars;
 char cvar_null_string[] = "";
 
 void Cvar_Init(void)
@@ -306,21 +305,11 @@ void EXT_FUNC Cvar_DirectSet_internal(struct cvar_s *var, const char *value)
 	Q_strcpy(var->string, pszValue);
 	var->value = (float)Q_atof(var->string);
 
-	if (changed)
-	{
-		for (cvarhook_t *pHook = cvar_hooks; pHook; pHook = pHook->next)
-		{
-			if (pHook->cvar == var)
-			{
-				pHook->hook(var);
-				break;
-			}
-		}
-
 #ifdef REHLDS_API
+	if (changed) {
 		Cvar_FireListeners(var->name, pszValue);
-#endif
 	}
+#endif
 }
 
 void Cvar_DirectSet(struct cvar_s *var, const char *value)
@@ -330,9 +319,8 @@ void Cvar_DirectSet(struct cvar_s *var, const char *value)
 
 void Cvar_Set(const char *var_name, const char *value)
 {
-	cvar_t *var;
+	cvar_t *var = Cvar_FindVar(var_name);
 
-	var = Cvar_FindVar(var_name);
 	if (!var)
 	{
 		Con_DPrintf("%s: variable \"%s\" not found\n", __func__, var_name);
@@ -741,37 +729,4 @@ void Cvar_UnlinkExternals(void)
 void Cvar_CmdInit(void)
 {
 	Cmd_AddCommand("cvarlist", Cmd_CvarList_f);
-}
-
-qboolean Cvar_HookVariable(const char *var_name, cvarhook_t *pHook)
-{
-	cvar_t *cvar;
-
-	if (!pHook || !pHook->hook)
-		return FALSE;
-
-	if (pHook->cvar || pHook->next)
-		return FALSE;
-
-	cvar = Cvar_FindVar(var_name);
-	if (!cvar)
-		return FALSE;
-
-	cvarhook_t *pCur = cvar_hooks;
-	pHook->cvar = cvar;
-
-	if (pCur)
-	{
-		while (pCur->next)
-			pCur = pCur->next;
-
-		pCur->next = pHook;
-	}
-	else
-	{
-		// First in chain is null, assign pHook to it
-		cvar_hooks = pHook;
-	}
-
-	return TRUE;
 }

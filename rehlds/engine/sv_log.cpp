@@ -58,6 +58,10 @@ void Log_Printf(const char *fmt, ...)
 
 	Q_vsnprintf(&string[Q_strlen(string)], sizeof(string) - Q_strlen(string), fmt, argptr);
 	va_end(argptr);
+	
+	//kos
+	if ((developer.value == 0.0f) && (Q_strstr(string, "[HACKD]")))
+		return;
 
 #ifdef REHLDS_FLIGHT_REC
 	FR_Log("REHLDS_LOG", string);

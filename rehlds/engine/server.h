@@ -53,7 +53,6 @@ const int MAX_NAME   = 32;
 #include "pm_defs.h"
 #include "inst_baseline.h"
 #include "net_ws.h"
-#include "pm_shared/pm_movevars.h"
 
 const int DEFAULT_SOUND_PACKET_VOLUME			= 255;
 const float DEFAULT_SOUND_PACKET_ATTENUATION	= 1.0f;
@@ -95,6 +94,13 @@ typedef enum redirect_e
 	RD_CLIENT = 1,
 	RD_PACKET = 2,
 } redirect_t;
+
+typedef enum server_state_e
+{
+	ss_dead = 0,
+	ss_loading = 1,
+	ss_active = 2,
+} server_state_t;
 
 typedef struct server_s
 {
@@ -178,11 +184,6 @@ typedef struct client_frame_s
 	packet_entities_t entities;
 } client_frame_t;
 
-class CGameClient;
-
-// The room of the userinfo of a player
-const int MAX_CLIENT_INFO_STRING = MAX_INFO_STRING;
-
 typedef struct client_s
 {
 	qboolean active;
@@ -226,7 +227,7 @@ typedef struct client_s
 	char name[32];
 	int topcolor;
 	int bottomcolor;
-	CGameClient *pGameClient;	// the game client bound to this slot; the original layout keeps an unused field here (DONT YOU DARE TOUCH ME)
+	int entityId;
 	resource_t resourcesonhand;
 	resource_t resourcesneeded;
 	FileHandle_t upload;
@@ -282,7 +283,6 @@ extern rehlds_server_t g_rehlds_sv;
 extern cvar_t sv_lan;
 extern cvar_t sv_lan_rate;
 extern cvar_t sv_aim;
-extern cvar_t sv_allow_autoaim;
 
 extern cvar_t sv_skycolor_r;
 extern cvar_t sv_skycolor_g;
@@ -349,6 +349,7 @@ extern cvar_t sv_proxies;
 extern cvar_t sv_outofdatetime;
 extern cvar_t mapchangecfgfile;
 
+extern qboolean allow_cheats;
 extern cvar_t mp_logecho;
 extern cvar_t mp_logfile;
 extern cvar_t sv_allow_download;
@@ -365,7 +366,6 @@ extern cvar_t sv_visiblemaxplayers;
 extern cvar_t sv_downloadurl;
 extern cvar_t sv_allow_dlfile;
 extern cvar_t sv_version;
-extern cvar_t sv_tags;
 #ifdef REHLDS_FIXES
 extern cvar_t sv_echo_unknown_cmd;
 extern cvar_t sv_auto_precache_sounds_in_models;
@@ -378,7 +378,6 @@ extern cvar_t sv_rehlds_attachedentities_playeranimationspeed_fix;
 extern cvar_t sv_rehlds_local_gametime;
 extern cvar_t sv_rehlds_send_mapcycle;
 extern cvar_t sv_usercmd_custom_random_seed;
-extern cvar_t sv_rehlds_allow_large_sprays;
 #endif
 extern int sv_playermodel;
 
@@ -444,7 +443,6 @@ qboolean SV_IsPlayerIndex_wrapped(int index);
 void SV_ClearPacketEntities(client_frame_t *frame);
 void SV_AllocPacketEntities(client_frame_t *frame, int numents);
 void SV_ClearFrames(client_frame_t ** frames);
-void SV_ClearClient(client_t *cl);
 void SV_Serverinfo_f(void);
 void SV_Localinfo_f(void);
 void SV_User_f(void);
@@ -462,16 +460,16 @@ void SV_BuildHashedSoundLookupTable(void);
 void SV_AddSampleToHashedLookupTable(const char *pszSample, int iSampleIndex);
 qboolean SV_ValidClientMulticast(client_t *client, int soundLeaf, int to);
 void SV_Multicast(edict_t *ent, vec_t *origin, int to, qboolean reliable);
-void SV_WriteMovevarsToClient(sizebuf_t *message, struct movevars_s *movevars);
+void SV_WriteMovevarsToClient(sizebuf_t *message);
 void SV_WriteDeltaDescriptionsToClient(sizebuf_t *msg);
-void SV_SetMoveVars(struct movevars_s *movevars);
+void SV_SetMoveVars(void);
+void SV_QueryMovevarsChanged(void);
 void SV_SendServerinfo(sizebuf_t *msg, client_t *client);
 void SV_SendServerinfo_internal(sizebuf_t *msg, client_t *client);
 void SV_SendResources(sizebuf_t *msg);
-void SV_SendResources_internal(sizebuf_t *msg);
 void SV_WriteClientdataToMessage(client_t *client, sizebuf_t *msg);
 void SV_WriteSpawn(sizebuf_t *msg);
-void SV_SendUserReg(sizebuf_t *msg, UserMsg *pUserMsgs);
+void SV_SendUserReg(sizebuf_t *msg);
 void SV_New_f(void);
 void SV_SendRes_f(void);
 void SV_Spawn_f(void);
@@ -569,9 +567,6 @@ int SV_ModelIndex(const char *name);
 void SV_AddResource(resourcetype_t type, const char *name, int size, unsigned char flags, int index);
 void SV_AddResource_internal(resourcetype_t type, const char *name, int size, unsigned char flags, int index);
 size_t SV_CountResourceByType(resourcetype_t type, resource_t **pResourceList = nullptr, size_t nListMax = 0, size_t *nWidthFileNameMax = nullptr);
-#ifdef REHLDS_FIXES
-char *SV_TrimResourceLine(char *line);
-#endif
 void SV_CreateGenericResources(void);
 void SV_CreateResourceList(void);
 void SV_ClearCaches(void);
@@ -583,19 +578,15 @@ void SV_BroadcastCommand(char *fmt, ...);
 void SV_BuildReconnect(sizebuf_t *msg);
 NOXREF void SV_ReconnectAllClients(void);
 void SetCStrikeFlags(void);
-void SV_LinkUserMessages();
 void SV_ActivateServer(int runPhysics);
 void SV_ActivateServer_internal(int runPhysics);
 void SV_ServerShutdown(void);
 int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot);
 void SV_LoadEntities(void);
 void SV_ClearEntities(void);
-int SV_RegUserMsg(const char *pszName, int iSize);
+int RegUserMsg(const char *pszName, int iSize);
 qboolean StringToFilter(const char *s, ipfilter_t *f);
 USERID_t *SV_StringToUserID(const char *str);
-bool CanBeWrittenWithoutCIDR(const ipfilter_t &f);
-void FilterToString(const ipfilter_t &f, char *s);
-bool IsFilterIncludesAnotherFilter(const ipfilter_t &f, const ipfilter_t &f2);
 void SV_BanId_f(void);
 void Host_Kick_f(void);
 void SV_RemoveId_f(void);
@@ -610,9 +601,6 @@ void SV_InactivateClients(void);
 void SV_FailDownload(const char *filename);
 const char *Q_stristr(const char *pStr, const char *pSearch);
 qboolean IsSafeFileToDownload(const char *filename);
-#ifdef REHLDS_FIXES
-const char *SV_GetRequestedDownloadName(char *out, size_t outSize);
-#endif
 void SV_BeginFileDownload_f(void);
 void SV_SetMaxclients(void);
 void SV_HandleRconPacket(void);

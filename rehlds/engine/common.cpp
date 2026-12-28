@@ -586,9 +586,9 @@ void MSG_WriteBitData(void *src, int length)
 
 void MSG_WriteBitAngle(float fAngle, int numbits)
 {
-	if (numbits > 22)
+	if (numbits >= 32)
 	{
-		Sys_Error("%s: Can't write bit angle with more than 22 bits precision\n", __func__);
+		Sys_Error("%s: Can't write bit angle with 32 bits precision\n", __func__);
 	}
 
 	uint32 shift = (1 << numbits);
@@ -1164,14 +1164,6 @@ void SZ_Clear(sizebuf_t *buf)
 	buf->cursize = 0;
 }
 
-qboolean SZ_HasSpace(sizebuf_t *buf, int length)
-{
-	if ((buf->cursize + length) > buf->maxsize)
-		return FALSE;
-
-	return TRUE;
-}
-
 qboolean SZ_HasSpaceToRead(const sizebuf_t *buf, int length)
 {
 	if ((msg_readcount + length) > buf->maxsize)
@@ -1199,7 +1191,7 @@ void *EXT_FUNC SZ_GetSpace(sizebuf_t *buf, int length)
 		Sys_Error("%s: %i negative length on %s", __func__, length, buffername);
 	}
 
-	if (!SZ_HasSpace(buf, length))
+	if (buf->cursize + length > buf->maxsize)
 	{
 #ifdef REHLDS_FIXES
 		if (!(buf->flags & SIZEBUF_ALLOW_OVERFLOW))
@@ -1246,11 +1238,7 @@ void *EXT_FUNC SZ_GetSpace(sizebuf_t *buf, int length)
 		}
 #endif // REHLDS_FIXES
 
-#ifdef REHLDS_FIXES
-		Con_DPrintf("%s: overflow on %s\n", __func__, buffername);
-#else // REHLDS_FIXES
 		Con_Printf("%s: overflow on %s\n", __func__, buffername);
-#endif // REHLDS_FIXES
 
 		SZ_Clear(buf);
 		buf->flags |= SIZEBUF_OVERFLOWED;
@@ -1988,34 +1976,6 @@ NOXREF int COM_ExpandFilename(char *filename)
 	FS_GetLocalPath(filename, netpath, ARRAYSIZE(netpath));
 	Q_strcpy(filename, netpath);
 	return *filename != 0;
-}
-
-// small helper function shared by lots of modules
-qboolean COM_IsAbsolutePath(const char *pStr)
-{
-	if (strchr(pStr, ':') || pStr[0] == '/' || pStr[0] == '\\')
-		return FALSE;
-
-	return TRUE;
-}
-
-qboolean COM_IsValidPath(const char *pszFilename)
-{
-	if (!pszFilename)
-		return FALSE;
-
-	if (Q_strlen(pszFilename) <= 0    ||
-		Q_strstr(pszFilename, "\\\\") ||	// to protect network paths
-		Q_strstr(pszFilename, ":")    ||	// to protect absolute paths
-		Q_strstr(pszFilename, "..")   ||	// to protect relative paths
-		Q_strstr(pszFilename, "~")    ||
-		Q_strstr(pszFilename, "\n")   ||	// CFileSystem_Stdio::FS_fopen doesn't allow this
-		Q_strstr(pszFilename, "\r"))		// CFileSystem_Stdio::FS_fopen doesn't allow this
-	{
-		return FALSE;
-	}
-
-	return TRUE;
 }
 
 int EXT_FUNC COM_FileSize(const char *filename)

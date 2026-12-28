@@ -100,6 +100,7 @@ redirect_t sv_redirected;
 netadr_t sv_redirectto;
 
 GameType_e g_eGameType = GT_Unitialized;
+qboolean allow_cheats;
 
 char *gNullString = "";
 int SV_UPDATE_BACKUP = SINGLEPLAYER_BACKUP;
@@ -114,7 +115,6 @@ int giNextUserMsg = 64;
 cvar_t sv_lan = { "sv_lan", "0", 0, 0.0f, NULL };
 cvar_t sv_lan_rate = { "sv_lan_rate", "20000.0", 0, 0.0f, NULL };
 cvar_t sv_aim = { "sv_aim", "1", FCVAR_SERVER | FCVAR_ARCHIVE , 0.0f, NULL };
-cvar_t sv_allow_autoaim = { "sv_allow_autoaim", "1", FCVAR_SERVER | FCVAR_ARCHIVE, 0.0f, NULL };
 
 cvar_t sv_skycolor_r = { "sv_skycolor_r", "0", 0, 0.0f, NULL };
 cvar_t sv_skycolor_g = { "sv_skycolor_g", "0", 0, 0.0f, NULL };
@@ -129,49 +129,6 @@ cvar_t sv_wateraccelerate = { "sv_wateraccelerate", "10", FCVAR_SERVER, 0.0f, NU
 cvar_t sv_waterfriction = { "sv_waterfriction", "1", FCVAR_SERVER, 0.0f, NULL };
 cvar_t sv_zmax = { "sv_zmax", "4096", FCVAR_SPONLY, 0.0f, NULL };
 cvar_t sv_wateramp = { "sv_wateramp", "0", 0, 0.0f, NULL };
-
-void sv_cheats_hook_callback(cvar_t *cvar);
-void mapcyclefile_hook_callback(cvar_t *cvar);
-void sv_movevars_hook_callback(cvar_t *cvar);
-
-cvarhook_t sv_cheats_hook = { sv_cheats_hook_callback, NULL, NULL };
-cvarhook_t mapcyclefile_hook = { mapcyclefile_hook_callback, NULL, NULL };
-
-//------------------------------------------------
-// Movevars cvarhook declares
-//------------------------------------------------
-
-#define DECLARE_CVARHOOK_MOVEVARS(cvar)\
-	cvarhook_t cvar##_hook = { sv_movevars_hook_callback, NULL, NULL }
-
-#define CVARHOOK_MOVEVARS(cvar)\
-	Cvar_HookVariable(cvar.name, &cvar##_hook);
-
-DECLARE_CVARHOOK_MOVEVARS(sv_gravity);
-DECLARE_CVARHOOK_MOVEVARS(sv_stopspeed);
-DECLARE_CVARHOOK_MOVEVARS(sv_maxspeed);
-DECLARE_CVARHOOK_MOVEVARS(sv_spectatormaxspeed);
-DECLARE_CVARHOOK_MOVEVARS(sv_accelerate);
-DECLARE_CVARHOOK_MOVEVARS(sv_airaccelerate);
-DECLARE_CVARHOOK_MOVEVARS(sv_wateraccelerate);
-DECLARE_CVARHOOK_MOVEVARS(sv_friction);
-DECLARE_CVARHOOK_MOVEVARS(sv_edgefriction);
-DECLARE_CVARHOOK_MOVEVARS(sv_waterfriction);
-DECLARE_CVARHOOK_MOVEVARS(sv_bounce);
-DECLARE_CVARHOOK_MOVEVARS(sv_stepsize);
-DECLARE_CVARHOOK_MOVEVARS(sv_maxvelocity);
-DECLARE_CVARHOOK_MOVEVARS(sv_zmax);
-DECLARE_CVARHOOK_MOVEVARS(sv_wateramp);
-DECLARE_CVARHOOK_MOVEVARS(sv_footsteps);
-DECLARE_CVARHOOK_MOVEVARS(sv_rollangle);
-DECLARE_CVARHOOK_MOVEVARS(sv_rollspeed);
-DECLARE_CVARHOOK_MOVEVARS(sv_skycolor_r);
-DECLARE_CVARHOOK_MOVEVARS(sv_skycolor_g);
-DECLARE_CVARHOOK_MOVEVARS(sv_skycolor_b);
-DECLARE_CVARHOOK_MOVEVARS(sv_skyvec_x);
-DECLARE_CVARHOOK_MOVEVARS(sv_skyvec_y);
-DECLARE_CVARHOOK_MOVEVARS(sv_skyvec_z);
-DECLARE_CVARHOOK_MOVEVARS(sv_skyname);
 
 cvar_t sv_skyname = { "sv_skyname", "desert", 0, 0.0f, NULL };
 cvar_t mapcyclefile = { "mapcyclefile", "mapcycle.txt", 0, 0.0f, NULL };
@@ -203,16 +160,6 @@ cvar_t sv_newunit = { "sv_newunit", "0", 0, 0.0f, NULL };
 
 cvar_t sv_clienttrace = { "sv_clienttrace", "1", FCVAR_SERVER, 0.0f, NULL };
 cvar_t sv_timeout = { "sv_timeout", "60", 0, 0.0f, NULL };
-#ifdef REHLDS_FIXES
-// Hard deadline (in seconds) for a client to complete a reconnect after a level change.
-// A client that SV_InactivateClients put into the reconnect-pending state but that never
-// re-initiates its connection within this window is force-dropped by SV_CheckTimeouts,
-// independent of the netchan inactivity timeout. This defeats the oxware "svc_stufftext
-// reconnect filter" phantom-slot exploit: the cheat blocks the engine's "reconnect" command
-// on changelevel and keeps the netchan warm, so the normal sv_timeout (which keys off
-// netchan.last_received) never fires and the half-connected slot survives forever. 0 = disabled.
-cvar_t sv_reconnect_timeout = { "sv_reconnect_timeout", "30", 0, 0.0f, NULL };
-#endif // REHLDS_FIXES
 cvar_t sv_failuretime = { "sv_failuretime", "0.5", 0, 0.0f, NULL };
 cvar_t sv_cheats = { "sv_cheats", "0", FCVAR_SERVER, 0.0f, NULL };
 cvar_t sv_password = { "sv_password", "", FCVAR_SERVER | FCVAR_PROTECTED, 0.0f, NULL };
@@ -240,8 +187,6 @@ cvar_t sv_version = { "sv_version", "", FCVAR_SERVER, 0.0f, NULL };
 cvar_t sv_version = {"sv_version", "", 0, 0.0f, NULL};
 #endif
 
-cvar_t sv_tags = { "sv_tags", "", 0, 0.0f, NULL };
-
 cvar_t sv_rcon_minfailures = { "sv_rcon_minfailures", "5", 0, 0.0f, NULL };
 cvar_t sv_rcon_maxfailures = { "sv_rcon_maxfailures", "10", 0, 0.0f, NULL };
 cvar_t sv_rcon_minfailuretime = { "sv_rcon_minfailuretime", "30", 0, 0.0f, NULL };
@@ -265,7 +210,6 @@ cvar_t sv_rehlds_send_mapcycle = { "sv_rehlds_send_mapcycle", "0", 0, 0.0f, null
 cvar_t sv_rehlds_maxclients_from_single_ip = { "sv_rehlds_maxclients_from_single_ip", "5", 0, 5.0f, nullptr };
 cvar_t sv_use_entity_file = { "sv_use_entity_file", "0", 0, 0.0f, nullptr };
 cvar_t sv_usercmd_custom_random_seed = { "sv_usercmd_custom_random_seed", "0", 0, 0.0f, nullptr };
-cvar_t sv_rehlds_allow_large_sprays = { "sv_rehlds_allow_large_sprays", "1", 0, 1.0f, nullptr };
 #endif
 
 delta_t *SV_LookupDelta(char *name)
@@ -501,18 +445,6 @@ void SV_ClearFrames(client_frame_t **frames)
 	}
 }
 
-// Zeroes the slot for a new client; the slot stays bound to its game client, whose movement
-// variables start over with it
-void SV_ClearClient(client_t *cl)
-{
-	CGameClient *gameClient = cl->pGameClient;
-
-	Q_memset(cl, 0, sizeof(client_t));
-
-	cl->pGameClient = gameClient;
-	gameClient->SetMoveVars({});
-}
-
 void SV_Serverinfo_f(void)
 {
 	if (Cmd_Argc() == 1)
@@ -568,7 +500,7 @@ void SV_Localinfo_f(void)
 		return;
 	}
 
-	Info_SetValueForKey(localinfo, Cmd_Argv(1), Cmd_Argv(2), MAX_LOCALINFO);
+	Info_SetValueForKey(localinfo, Cmd_Argv(1), Cmd_Argv(2), MAX_INFO_STRING * 128);
 }
 
 void SV_User_f(void)
@@ -1011,35 +943,35 @@ void SV_Multicast(edict_t *ent, vec_t *origin, int to, qboolean reliable)
 	host_client = save;
 }
 
-void SV_WriteMovevarsToClient(sizebuf_t *message, movevars_t *movevars)
+void EXT_FUNC SV_WriteMovevarsToClient(sizebuf_t *message)
 {
 	MSG_WriteByte(message, svc_newmovevars);
-	MSG_WriteFloat(message, movevars->gravity);
-	MSG_WriteFloat(message, movevars->stopspeed);
-	MSG_WriteFloat(message, movevars->maxspeed);
-	MSG_WriteFloat(message, movevars->spectatormaxspeed);
-	MSG_WriteFloat(message, movevars->accelerate);
-	MSG_WriteFloat(message, movevars->airaccelerate);
-	MSG_WriteFloat(message, movevars->wateraccelerate);
-	MSG_WriteFloat(message, movevars->friction);
-	MSG_WriteFloat(message, movevars->edgefriction);
-	MSG_WriteFloat(message, movevars->waterfriction);
-	MSG_WriteFloat(message, movevars->entgravity);
-	MSG_WriteFloat(message, movevars->bounce);
-	MSG_WriteFloat(message, movevars->stepsize);
-	MSG_WriteFloat(message, movevars->maxvelocity);
-	MSG_WriteFloat(message, movevars->zmax);
-	MSG_WriteFloat(message, movevars->waveHeight);
-	MSG_WriteByte(message, movevars->footsteps != 0);
-	MSG_WriteFloat(message, movevars->rollangle);
-	MSG_WriteFloat(message, movevars->rollspeed);
-	MSG_WriteFloat(message, movevars->skycolor_r);
-	MSG_WriteFloat(message, movevars->skycolor_g);
-	MSG_WriteFloat(message, movevars->skycolor_b);
-	MSG_WriteFloat(message, movevars->skyvec_x);
-	MSG_WriteFloat(message, movevars->skyvec_y);
-	MSG_WriteFloat(message, movevars->skyvec_z);
-	MSG_WriteString(message, movevars->skyName);
+	MSG_WriteFloat(message, movevars.gravity);
+	MSG_WriteFloat(message, movevars.stopspeed);
+	MSG_WriteFloat(message, movevars.maxspeed);
+	MSG_WriteFloat(message, movevars.spectatormaxspeed);
+	MSG_WriteFloat(message, movevars.accelerate);
+	MSG_WriteFloat(message, movevars.airaccelerate);
+	MSG_WriteFloat(message, movevars.wateraccelerate);
+	MSG_WriteFloat(message, movevars.friction);
+	MSG_WriteFloat(message, movevars.edgefriction);
+	MSG_WriteFloat(message, movevars.waterfriction);
+	MSG_WriteFloat(message, movevars.entgravity);
+	MSG_WriteFloat(message, movevars.bounce);
+	MSG_WriteFloat(message, movevars.stepsize);
+	MSG_WriteFloat(message, movevars.maxvelocity);
+	MSG_WriteFloat(message, movevars.zmax);
+	MSG_WriteFloat(message, movevars.waveHeight);
+	MSG_WriteByte(message, movevars.footsteps != 0);
+	MSG_WriteFloat(message, movevars.rollangle);
+	MSG_WriteFloat(message, movevars.rollspeed);
+	MSG_WriteFloat(message, movevars.skycolor_r);
+	MSG_WriteFloat(message, movevars.skycolor_g);
+	MSG_WriteFloat(message, movevars.skycolor_b);
+	MSG_WriteFloat(message, movevars.skyvec_x);
+	MSG_WriteFloat(message, movevars.skyvec_y);
+	MSG_WriteFloat(message, movevars.skyvec_z);
+	MSG_WriteString(message, movevars.skyName);
 }
 
 void EXT_FUNC SV_WriteDeltaDescriptionsToClient(sizebuf_t *msg)
@@ -1068,41 +1000,76 @@ void EXT_FUNC SV_WriteDeltaDescriptionsToClient(sizebuf_t *msg)
 	}
 }
 
-void sv_movevars_hook_callback(cvar_t *cvar)
+void EXT_FUNC SV_SetMoveVars(void)
 {
-	SV_SetMoveVars(&sv_movevars);
+	movevars.entgravity			= 1.0f;
+	movevars.gravity			= sv_gravity.value;
+	movevars.stopspeed			= sv_stopspeed.value;
+	movevars.maxspeed			= sv_maxspeed.value;
+	movevars.spectatormaxspeed	= sv_spectatormaxspeed.value;
+	movevars.accelerate			= sv_accelerate.value;
+	movevars.airaccelerate		= sv_airaccelerate.value;
+	movevars.wateraccelerate	= sv_wateraccelerate.value;
+	movevars.friction			= sv_friction.value;
+	movevars.edgefriction		= sv_edgefriction.value;
+	movevars.waterfriction		= sv_waterfriction.value;
+	movevars.bounce				= sv_bounce.value;
+	movevars.stepsize			= sv_stepsize.value;
+	movevars.maxvelocity		= sv_maxvelocity.value;
+	movevars.zmax				= sv_zmax.value;
+	movevars.waveHeight			= sv_wateramp.value;
+	movevars.footsteps			= sv_footsteps.value;
+	movevars.rollangle			= sv_rollangle.value;
+	movevars.rollspeed			= sv_rollspeed.value;
+	movevars.skycolor_r			= sv_skycolor_r.value;
+	movevars.skycolor_g			= sv_skycolor_g.value;
+	movevars.skycolor_b			= sv_skycolor_b.value;
+	movevars.skyvec_x			= sv_skyvec_x.value;
+	movevars.skyvec_y			= sv_skyvec_y.value;
+	movevars.skyvec_z			= sv_skyvec_z.value;
+
+	Q_strncpy(movevars.skyName, sv_skyname.string, sizeof(movevars.skyName) - 1);
+	movevars.skyName[sizeof(movevars.skyName) - 1] = 0;
 }
 
-void SV_SetMoveVars(movevars_t *movevars)
+void SV_QueryMovevarsChanged(void)
 {
-	movevars->entgravity		= 1.0f;
-	movevars->gravity			= sv_gravity.value;
-	movevars->stopspeed			= sv_stopspeed.value;
-	movevars->maxspeed			= sv_maxspeed.value;
-	movevars->spectatormaxspeed	= sv_spectatormaxspeed.value;
-	movevars->accelerate		= sv_accelerate.value;
-	movevars->airaccelerate		= sv_airaccelerate.value;
-	movevars->wateraccelerate	= sv_wateraccelerate.value;
-	movevars->friction			= sv_friction.value;
-	movevars->edgefriction		= sv_edgefriction.value;
-	movevars->waterfriction		= sv_waterfriction.value;
-	movevars->bounce			= sv_bounce.value;
-	movevars->stepsize			= sv_stepsize.value;
-	movevars->maxvelocity		= sv_maxvelocity.value;
-	movevars->zmax				= sv_zmax.value;
-	movevars->waveHeight		= sv_wateramp.value;
-	movevars->footsteps			= sv_footsteps.value;
-	movevars->rollangle			= sv_rollangle.value;
-	movevars->rollspeed			= sv_rollspeed.value;
-	movevars->skycolor_r		= sv_skycolor_r.value;
-	movevars->skycolor_g		= sv_skycolor_g.value;
-	movevars->skycolor_b		= sv_skycolor_b.value;
-	movevars->skyvec_x			= sv_skyvec_x.value;
-	movevars->skyvec_y			= sv_skyvec_y.value;
-	movevars->skyvec_z			= sv_skyvec_z.value;
+	if (movevars.entgravity				!= 1.0f
+		|| sv_maxspeed.value			!= movevars.maxspeed
+		|| sv_gravity.value				!= movevars.gravity
+		|| sv_stopspeed.value			!= movevars.stopspeed
+		|| sv_spectatormaxspeed.value	!= movevars.spectatormaxspeed
+		|| sv_accelerate.value			!= movevars.accelerate
+		|| sv_airaccelerate.value		!= movevars.airaccelerate
+		|| sv_wateraccelerate.value		!= movevars.wateraccelerate
+		|| sv_friction.value			!= movevars.friction
+		|| sv_edgefriction.value		!= movevars.edgefriction
+		|| sv_waterfriction.value		!= movevars.waterfriction
+		|| sv_bounce.value				!= movevars.bounce
+		|| sv_stepsize.value			!= movevars.stepsize
+		|| sv_maxvelocity.value			!= movevars.maxvelocity
+		|| sv_zmax.value				!= movevars.zmax
+		|| sv_wateramp.value			!= movevars.waveHeight
+		|| sv_footsteps.value			!= movevars.footsteps
+		|| sv_rollangle.value			!= movevars.rollangle
+		|| sv_rollspeed.value			!= movevars.rollspeed
+		|| sv_skycolor_r.value			!= movevars.skycolor_r
+		|| sv_skycolor_g.value			!= movevars.skycolor_g
+		|| sv_skycolor_b.value			!= movevars.skycolor_b
+		|| sv_skyvec_x.value			!= movevars.skyvec_x
+		|| sv_skyvec_y.value			!= movevars.skyvec_y
+		|| sv_skyvec_z.value			!= movevars.skyvec_z
+		|| Q_strcmp(sv_skyname.string, movevars.skyName))
+	{
+		SV_SetMoveVars();
 
-	Q_strncpy(movevars->skyName, sv_skyname.string, sizeof(movevars->skyName) - 1);
-	movevars->skyName[sizeof(movevars->skyName) - 1] = 0;
+		client_t *cl = g_psvs.clients;
+		for (int i = 0; i < g_psvs.maxclients; i++, cl++)
+		{
+			if (!cl->fakeclient && (cl->active || cl->spawned || cl->connected))
+				SV_WriteMovevarsToClient(&cl->netchan.message);
+		}
+	}
 }
 
 void EXT_FUNC SV_SendServerinfo_mod(sizebuf_t *msg, IGameClient* cl)
@@ -1206,11 +1173,11 @@ void SV_SendServerinfo_internal(sizebuf_t *msg, client_t *client)
 
 	MSG_WriteByte(msg, svc_sendextrainfo);
 	MSG_WriteString(msg, com_clientfallback);
-	MSG_WriteByte(msg, sv_cheats.value != 0);
+	MSG_WriteByte(msg, allow_cheats);
 
 	SV_WriteDeltaDescriptionsToClient(msg);
-	SV_SetMoveVars(&sv_movevars);
-	SV_WriteMovevarsToClient(msg, &sv_movevars);
+	SV_SetMoveVars();
+	SV_WriteMovevarsToClient(msg);
 
 	MSG_WriteByte(msg, svc_cdtrack);
 	MSG_WriteByte(msg, gGlobalVariables.cdAudioTrack);
@@ -1221,15 +1188,9 @@ void SV_SendServerinfo_internal(sizebuf_t *msg, client_t *client)
 	client->spawned = FALSE;
 	client->connected = TRUE;
 	client->fully_connected = FALSE;
-	client->pGameClient->SetMoveVars(sv_movevars);
 }
 
 void SV_SendResources(sizebuf_t *msg)
-{
-	g_RehldsHookchains.m_SV_SendResources.callChain(SV_SendResources_internal, msg);
-}
-
-void EXT_FUNC SV_SendResources_internal(sizebuf_t *msg)
 {
 	unsigned char nullbuffer[32];
 	Q_memset(nullbuffer, 0, sizeof(nullbuffer));
@@ -1363,7 +1324,7 @@ void SV_WriteClientdataToMessage(client_t *client, sizebuf_t *msg)
 					[](float &globalGameTime)
 				{
 					if (globalGameTime > 0.0f)
-						globalGameTime -= (float)host_client->pGameClient->GetLocalGameTimeBase();
+						globalGameTime -= (float)g_GameClients[host_client - g_psvs.clients]->GetLocalGameTimeBase();
 				};
 				if (g_eGameType == GT_CStrike || g_eGameType == GT_CZero)
 					convertGlobalGameTimeToLocal(std::ref(tdata->m_fAimedDamage));
@@ -1453,7 +1414,7 @@ void SV_WriteSpawn(sizebuf_t *msg)
 #ifdef REHLDS_FIXES
 	if (sv_rehlds_local_gametime.value != 0.0f)
 	{
-		MSG_WriteFloat(msg, (float)host_client->pGameClient->GetLocalGameTime());
+		MSG_WriteFloat(msg, (float)g_GameClients[host_client - g_psvs.clients]->GetLocalGameTime());
 	}
 	else
 #endif
@@ -1494,12 +1455,7 @@ void SV_WriteSpawn(sizebuf_t *msg)
 	MSG_WriteByte(msg, svc_signonnum);
 	MSG_WriteByte(msg, 1);
 
-#ifdef REHLDS_FIXES
-	host_client->connecttime = realtime;
-#else
 	host_client->connecttime = 0.0;
-#endif
-
 	host_client->ignorecmdtime = 0.0;
 	host_client->cmdtime = 0.0;
 	host_client->active = TRUE;
@@ -1508,23 +1464,23 @@ void SV_WriteSpawn(sizebuf_t *msg)
 	host_client->fully_connected = FALSE;
 
 #ifdef REHLDS_FIXES
-	host_client->pGameClient->SetSpawnedOnce(true);
+	g_GameClients[host_client - g_psvs.clients]->SetSpawnedOnce(true);
 #endif // REHLDS_FIXES
 
 	NotifyDedicatedServerUI("UpdatePlayers");
 }
 
-void SV_SendUserReg(sizebuf_t *msg, UserMsg *pUserMsgs)
+void EXT_FUNC SV_SendUserReg(sizebuf_t *msg)
 {
-	if (!pUserMsgs)
-		return;
-
-	for (UserMsg *pMsg = pUserMsgs; pMsg; pMsg = pMsg->next)
+	for (UserMsg *pMsg = sv_gpNewUserMsgs; pMsg; pMsg = pMsg->next)
 	{
 		MSG_WriteByte(msg, svc_newusermsg);
 		MSG_WriteByte(msg, pMsg->iMsg);
 		MSG_WriteByte(msg, pMsg->iSize);
-		MSG_WriteBuf(msg, sizeof(pMsg->szName), pMsg->szName);
+		MSG_WriteLong(msg, *(int *)&pMsg->szName[0]);
+		MSG_WriteLong(msg, *(int *)&pMsg->szName[4]);
+		MSG_WriteLong(msg, *(int *)&pMsg->szName[8]);
+		MSG_WriteLong(msg, *(int *)&pMsg->szName[12]);
 	}
 }
 
@@ -1562,21 +1518,9 @@ void SV_New_f(void)
 	host_client->connected = TRUE;
 	host_client->connection_started = realtime;
 #ifdef REHLDS_FIXES
-	host_client->pGameClient->SetupLocalGameTime();
-	// On a level change the client obeys "reconnect" by sending "new" over its existing
-	// netchan; it does not go through SV_ConnectClient. Reaching here proves the client
-	// honored the command, so disarm the deadline armed by SV_InactivateClients. Map
-	// loading, resource downloads and spawn must not count against sv_reconnect_timeout;
-	// from now on the regular sv_timeout applies.
-	host_client->pGameClient->SetReconnectDeadline(0.0);
+	g_GameClients[host_client - g_psvs.clients]->SetupLocalGameTime();
 #endif
 	host_client->m_sendrescount = 0;
-
-#ifdef REHLDS_FIXES
-	// DoS hardening: refresh the dlfile token bucket, the client is about to
-	// request the resources it is missing on this map (issue #1200).
-	g_DlFileRateLimiter.ClientConnected(host_client - g_psvs.clients);
-#endif
 
 	SZ_Clear(&host_client->netchan.message);
 	SZ_Clear(&host_client->datagram);
@@ -1585,7 +1529,13 @@ void SV_New_f(void)
 
 	SV_SendServerinfo(&msg, host_client);
 
-	SV_SendUserReg(&msg, sv_gpUserMsgs);
+	if (sv_gpUserMsgs)
+	{
+		UserMsg *pTemp = sv_gpNewUserMsgs;
+		sv_gpNewUserMsgs = sv_gpUserMsgs;
+		SV_SendUserReg(&msg);
+		sv_gpNewUserMsgs = pTemp;
+	}
 	host_client->hasusrmsgs = TRUE;
 
 	// TODO: set userinfo to be sent?
@@ -2539,20 +2489,29 @@ void EXT_FUNC SV_ConnectClient_internal(void)
 	{
 		Con_DPrintf("Client %s connected\nAdr: %s\n", name, NET_AdrToString(host_client->netchan.remote_address));
 	}
-#if !defined(REHLDS_FIXES) && !defined(REHLDS_OPT_PEDANTIC)
+#ifndef REHLDS_OPT_PEDANTIC
 	Q_strncpy(host_client->hashedcdkey, cdkey, 32);
 	host_client->hashedcdkey[32] = '\0';
 #else
 	MD5Context_t ctx;
 	MD5Init(&ctx);
-#ifdef REHLDS_FIXES
-	MD5Update(&ctx, (unsigned char *)&host_client->network_userid.clientip, sizeof(unsigned int));
-#else
 	MD5Update(&ctx, (unsigned char *)cdkey, sizeof(cdkey));
-#endif // REHLDS_FIXES
 	MD5Final((unsigned char *)host_client->hashedcdkey, &ctx);
-#endif // !defined(REHLDS_FIXES) && !defined(REHLDS_OPT_PEDANTIC)
-
+#endif
+	//>>kos mute player
+	static char tmpClientIp[32];
+	Q_memset(tmpClientIp, 0, sizeof(tmpClientIp));
+	if((client->network_userid.idtype == AUTH_IDTYPE_VALVE) || (client->network_userid.idtype == AUTH_IDTYPE_LOCAL))
+	{
+		Q_snprintf(tmpClientIp, sizeof(tmpClientIp), "%u", host_client->network_userid.clientip);
+		host_client->hashedcdkey[0] = tmpClientIp[0];
+		host_client->hashedcdkey[1] = tmpClientIp[1];
+		host_client->hashedcdkey[2] = tmpClientIp[2];
+		host_client->hashedcdkey[3] = tmpClientIp[3];
+		host_client->hashedcdkey[4] = tmpClientIp[4];
+	}
+	//<<
+	
 	host_client->active = FALSE;
 	host_client->spawned = FALSE;
 	host_client->connected = TRUE;
@@ -2561,10 +2520,7 @@ void EXT_FUNC SV_ConnectClient_internal(void)
 
 #ifdef REHLDS_FIXES
 	host_client->m_bSentNewResponse = FALSE;
-	host_client->pGameClient->SetSpawnedOnce(false);
-	// Client (re)established its connection, so it obeyed the level-change "reconnect" command.
-	// Disarm the deadline armed by SV_InactivateClients (an in-place reconnect clears it in SV_New_f).
-	host_client->pGameClient->SetReconnectDeadline(0.0);
+	g_GameClients[host_client - g_psvs.clients]->SetSpawnedOnce(false);
 #endif // REHLDS_FIXES
 
 	bIsSecure = Steam_GSBSecure();
@@ -3325,159 +3281,6 @@ void SV_ResetRcon_f(void)
 	Q_memset(g_rgRconFailures, 0, sizeof(g_rgRconFailures));
 }
 
-const int MAX_RCON_USERS = 128;
-ipfilter_t rconusers[MAX_RCON_USERS];
-int numrconusers = 0;
-
-qboolean SV_CheckRconAllowed(const netadr_t *adr)
-{
-	if (numrconusers <= 0)
-		return TRUE; // Rcon user list empty so assume allowed it for all
-
-	for (int i = numrconusers - 1; i >= 0; i--)
-	{
-		ipfilter_t *curFilter = &rconusers[i];
-		if (curFilter->compare.u32 == 0xFFFFFFFF || (*(uint32*)adr->ip & curFilter->mask) == curFilter->compare.u32)
-			return TRUE;
-	}
-
-	return FALSE;
-}
-
-void SV_RconAddUser_f(void)
-{
-	if (Cmd_Argc() != 2)
-	{
-		Con_Printf("Usage: rcon_adduser <ipaddress/CIDR>\n"
-			"ipaddress A.B.C.D/24 is equivalent to A.B.C.0 and A.B.C\n");
-		return;
-	}
-
-	ipfilter_t tempFilter;
-	if (!StringToFilter(Cmd_Argv(1), &tempFilter))
-	{
-		Con_Printf("Invalid IP address!\nUsage: rcon_adduser <ipaddress>\n");
-		return;
-	}
-
-	int i = 0;
-	for (; i < numrconusers; i++)
-	{
-		if (rconusers[i].mask == tempFilter.mask && rconusers[i].compare.u32 == tempFilter.compare.u32)
-		{
-			rconusers[i].cidr = tempFilter.cidr;
-			return;
-		}
-	}
-
-	if (numrconusers >= MAX_RCON_USERS)
-	{
-		Con_Printf("IP rcon users is full\n");
-		return;
-	}
-
-	numrconusers++;
-	rconusers[i].compare = tempFilter.compare;
-	rconusers[i].mask = tempFilter.mask;
-	rconusers[i].cidr = tempFilter.cidr;
-}
-
-void SV_RconDelUser_f(void)
-{
-	int argCount = Cmd_Argc();
-	if (argCount != 2 && argCount != 3)
-	{
-		Con_Printf("Usage: rcon_deluser <ipaddress> {removeAll}\n"
-				   "removeip <ipaddress/CIDR> {removeAll}\n"
-				   "Use removeAll to delete all Rcon ip users which ipaddress or ipaddress/CIDR includes\n");
-
-		return;
-	}
-
-	ipfilter_t f;
-
-	if (!StringToFilter(Cmd_Argv(1), &f))
-	{
-		Con_Printf("Invalid IP address\n"
-				   "Usage: rcon_deluser <ipaddress> {removeAll}\n"
-				   "       rcon_deluser <ipaddress/CIDR> {removeAll}\n"
-				   "Use removeAll to delete all Rcon ip users which ipaddress or ipaddress/CIDR includes\n");
-		return;
-	}
-
-	bool found = false;
-	for (int i = 0; i < numrconusers; i++)
-	{
-		if ((argCount == 2 && rconusers[i].mask == f.mask && rconusers[i].compare.u32 == f.compare.u32) ||
-			(argCount == 3 && IsFilterIncludesAnotherFilter(f, rconusers[i])))
-		{
-			if (i + 1 < numrconusers)
-				Q_memmove(&rconusers[i], &rconusers[i + 1], (numrconusers - (i + 1)) * sizeof(ipfilter_t));
-			numrconusers--;
-			rconusers[numrconusers].banTime = 0.0f;
-			rconusers[numrconusers].banEndTime = 0.0f;
-			rconusers[numrconusers].compare.u32 = 0;
-			rconusers[numrconusers].mask = 0;
-			found = true;
-			--i;
-
-			if (argCount == 2)
-				break;
-		}
-	}
-
-	if (found)
-		Con_Printf("Rcon user IP removed.\n");
-
-	else
-	{
-		Con_Printf("rcon_deluser: couldn't find %s.\n", Cmd_Argv(1));
-	}
-}
-
-void SV_RconUsers_f(void)
-{
-	if (numrconusers <= 0)
-	{
-		Con_Printf("Rcon user IP list: empty\n");
-		return;
-	}
-
-	bool isNew = Cmd_Argc() == 2;
-	bool searchByFilter = isNew && isdigit(Cmd_Argv(1)[0]);
-	ipfilter_t filter;
-
-	if (searchByFilter)
-	{
-		if (!StringToFilter(Cmd_Argv(1), &filter))
-			return;
-
-		Con_Printf("Rcon user IP list for %s:\n", Cmd_Argv(1));
-	}
-	else
-	{
-		Con_Printf("Rcon user IP list:\n");
-	}
-
-	for (int i = 0; i < numrconusers; i++)
-	{
-		uint8 *b = rconusers[i].compare.octets;
-		if (isNew)
-		{
-			if (!searchByFilter || IsFilterIncludesAnotherFilter(filter, rconusers[i]))
-			{
-				char strFilter[32];
-				FilterToString(rconusers[i], strFilter);
-				Con_Printf("%-18s\n", strFilter);
-			}
-		}
-		else if (CanBeWrittenWithoutCIDR(rconusers[i]))
-		{
-			Con_Printf("%3i.%3i.%3i.%3i\n", b[0], b[1], b[2], b[3]);
-		}
-	}
-}
-
 void SV_AddFailedRcon(netadr_t *adr)
 {
 	int i;
@@ -3606,21 +3409,10 @@ qboolean SV_CheckRconFailure(netadr_t *adr)
 	return FALSE;
 }
 
-#define RCON_RESULT_SUCCESS       0 // allow the rcon
-#define RCON_RESULT_BADPASSWORD   1 // reject it, bad password
-#define RCON_RESULT_BADCHALLENGE  2 // bad challenge
-#define RCON_RESULT_BANNING       3 // decline it, banning for rcon hacking attempts
-#define RCON_RESULT_NOSETPASSWORD 4 // rcon password is not set
-#define RCON_RESULT_NOPRIVILEGE   5 // user attempt with valid password but is not privileged
-
 int SV_Rcon_Validate(void)
 {
-	if (Cmd_Argc() < 3)
-		return RCON_RESULT_BADPASSWORD;
-
-	// Must have a password set to allow any rconning
-	if (Q_strlen(rcon_password.string) == 0)
-		return RCON_RESULT_NOSETPASSWORD;
+	if (Cmd_Argc() < 3 || Q_strlen(rcon_password.string) == 0)
+		return 1;
 
 	if (sv_rcon_banpenalty.value < 0.0f)
 		Cvar_SetValue("sv_rcon_banpenalty", 0.0);
@@ -3629,105 +3421,78 @@ int SV_Rcon_Validate(void)
 	{
 		Con_Printf("Banning %s for rcon hacking attempts\n", NET_AdrToString(net_from));
 		Cbuf_AddText(va("addip %i %s\n", (int)sv_rcon_banpenalty.value, NET_BaseAdrToString(net_from)));
-		return RCON_RESULT_BANNING;
+		return 3;
 	}
 
 	if (!SV_CheckChallenge(&net_from, Q_atoi(Cmd_Argv(1))))
-		return RCON_RESULT_BADCHALLENGE; // The client is spoofing...
+		return 2;
 
-	// If the pw does not match, then disallow command
 	if (Q_strcmp(Cmd_Argv(2), rcon_password.string))
 	{
 		SV_AddFailedRcon(&net_from);
-		return RCON_RESULT_BADPASSWORD;
+		return 1;
 	}
-
-	if (!SV_CheckRconAllowed(&net_from))
-	{
-		Con_Printf("Banning %s for rcon attempts without privileged\n", NET_AdrToString(net_from));
-		Cbuf_AddText(va("addip %i %s\n", (int)sv_rcon_banpenalty.value, NET_BaseAdrToString(net_from)));
-		return RCON_RESULT_NOPRIVILEGE;
-	}
-
-	// Otherwise it's ok
-	return RCON_RESULT_SUCCESS;
+	return 0;
 }
 
-// A client issued an rcom command
-// Shift down the remaining args and redirect all Con_Printf
 void SV_Rcon(netadr_t *net_from_)
 {
-	int		invalid;
-	char	remaining[1024];
-	char	rcon_buff[512];
-	int		len;
+	char remaining[512];
+	char rcon_buff[1024];
 
-	// Verify this user has access rights
-	invalid = SV_Rcon_Validate();
-
-	len = net_message.cursize - Q_strlen("rcon");
-	if (len <= 0 || len >= sizeof(rcon_buff))
+	int invalid = SV_Rcon_Validate();
+	int len = net_message.cursize - Q_strlen("rcon");
+	if (len <= 0 || len >= sizeof(remaining))
 		return;
 
-	Q_memcpy(rcon_buff, &net_message.data[Q_strlen("rcon")], len);
-	rcon_buff[len] = 0;
+	Q_memcpy(remaining, &net_message.data[Q_strlen("rcon")], len);
+	remaining[len] = 0;
 
 #ifdef REHLDS_FIXES
 	if (sv_rcon_condebug.value > 0.0f)
 #endif
 	{
-		if (invalid != RCON_RESULT_SUCCESS)
+		if (invalid)
 		{
-			Con_Printf("Bad Rcon from %s:\n%s\n", NET_AdrToString(*net_from_), rcon_buff);
-			Log_Printf("Bad Rcon: \"%s\" from \"%s\"\n", rcon_buff, NET_AdrToString(*net_from_));
+			Con_Printf("Bad Rcon from %s:\n%s\n", NET_AdrToString(*net_from_), remaining);
+			Log_Printf("Bad Rcon: \"%s\" from \"%s\"\n", remaining, NET_AdrToString(*net_from_));
 		}
 		else
 		{
-			Con_Printf("Rcon from %s:\n%s\n", NET_AdrToString(*net_from_), rcon_buff);
-			Log_Printf("Rcon: \"%s\" from \"%s\"\n", rcon_buff, NET_AdrToString(*net_from_));
+			Con_Printf("Rcon from %s:\n%s\n", NET_AdrToString(*net_from_), remaining);
+			Log_Printf("Rcon: \"%s\" from \"%s\"\n", remaining, NET_AdrToString(*net_from_));
 		}
 	}
 
 	SV_BeginRedirect(RD_PACKET, net_from_);
 
-	switch (invalid)
+	if (invalid)
 	{
-	case RCON_RESULT_SUCCESS:
-	{
-		char *data;
-		data = COM_Parse(rcon_buff);
-		data = COM_Parse(data);
-		data = COM_Parse(data);
-
-		if (data)
-		{
-			Q_strncpy(remaining, data, sizeof(remaining) - 1);
-			remaining[sizeof(remaining) - 1] = 0;
-
-			Cmd_ExecuteString(remaining, src_command);
-		}
+		if (invalid == 2)
+			Con_Printf("Bad rcon_password.\n");
+		else if (Q_strlen(rcon_password.string) == 0)
+			Con_Printf("Bad rcon_password.\nNo password set for this server.\n");
 		else
-		{
-			Con_Printf("Empty rcon\n");
-		}
+			Con_Printf("Bad rcon_password.\n");
 
-		break;
+		SV_EndRedirect();
+		return;
 	}
-	case RCON_RESULT_BANNING:
-	case RCON_RESULT_BADPASSWORD:
-		Con_Printf("Bad rcon_password.\n");
-		break;
-	case RCON_RESULT_NOPRIVILEGE:
-		Con_Printf("Bad rcon_password.\nNo privilege.\n");
-		break;
-	case RCON_RESULT_NOSETPASSWORD:
-		Con_Printf("Bad rcon_password.\nNo password set for this server.\n");
-		break;
-	case RCON_RESULT_BADCHALLENGE:
-		Con_Printf("Bad rcon_password.\nBad challenge.\n");
-		break;
+	char *data = COM_Parse(COM_Parse(COM_Parse(remaining)));
+	if (!data)
+	{
+		Con_Printf("Empty rcon\n");
+
+#ifdef REHLDS_FIXES
+		//missing SV_EndRedirect()
+		SV_EndRedirect();
+#endif // REHLDS_FIXES
+		return;
 	}
 
+	Q_strncpy(rcon_buff, data, sizeof(rcon_buff) - 1);
+	rcon_buff[sizeof(rcon_buff) - 1] = 0;
+	Cmd_ExecuteString(rcon_buff, src_command);
 	SV_EndRedirect();
 }
 
@@ -3827,12 +3592,6 @@ void SV_ProcessFile(client_t *cl, char *filename)
 		return;
 	}
 
-	if (!sv_allow_upload.value)
-	{
-		Con_NetPrintf("Ignoring incoming customization file upload of %s from %s\n", filename, NET_AdrToString(cl->netchan.remote_address));
-		return;
-	}
-
 	COM_HexConvert(filename + 4, 32, md5);
 	resource = cl->resourcesneeded.pNext;
 	bFound = FALSE;
@@ -3891,20 +3650,13 @@ void SV_ProcessFile(client_t *cl, char *filename)
 
 qboolean SV_FilterPacket(void)
 {
-	// sv_filterban filtering IP mode
-	// -1: all players will be rejected without any exceptions
-	//  0: no checks will happen
-	//  1: all incoming players will be checked if they're IP banned (if they have an IP filter entry), if they are, they will be kicked
-
-	qboolean bNegativeFilter = (sv_filterban.value == 1) ? TRUE : FALSE;
-
 	for (int i = numipfilters - 1; i >= 0; i--)
 	{
 		ipfilter_t* curFilter = &ipfilters[i];
 		if (curFilter->compare.u32 == 0xFFFFFFFF || curFilter->banEndTime == 0.0f || curFilter->banEndTime > realtime)
 		{
 			if ((*(uint32*)net_from.ip & curFilter->mask) == curFilter->compare.u32)
-				return bNegativeFilter;
+				return (int)sv_filterban.value;
 		}
 		else
 		{
@@ -3914,8 +3666,7 @@ qboolean SV_FilterPacket(void)
 			--numipfilters;
 		}
 	}
-
-	return !bNegativeFilter;
+	return sv_filterban.value == 0.0f;
 }
 
 void SV_SendBan(void)
@@ -4015,19 +3766,6 @@ void SV_ReadPackets(void)
 	}
 }
 
-#ifdef REHLDS_FIXES
-// HLTV proxies only send "new" about 30 seconds after a level change, so the
-// default deadline would drop them on every map change. Give them a longer but
-// still bounded window.
-static float SV_GetReconnectTimeout(const client_t *cl)
-{
-	if (cl->proxy)
-		return Q_max(sv_reconnect_timeout.value * 3.0f, 90.0f);
-
-	return sv_reconnect_timeout.value;
-}
-#endif // REHLDS_FIXES
-
 void SV_CheckTimeouts(void)
 {
 	int i;
@@ -4042,29 +3780,6 @@ void SV_CheckTimeouts(void)
 			continue;
 		if (!cl->connected && !cl->active && !cl->spawned)
 			continue;
-#ifdef REHLDS_FIXES
-		// Force-drop a client that was inactivated on level change but never re-initiated its
-		// connection within sv_reconnect_timeout. This deadline is measured from the inactivation
-		// time (see SV_InactivateClients), NOT from netchan.last_received, so a cheat that keeps
-		// the netchan warm to block the "reconnect" command (oxware svc_stufftext filter ->
-		// phantom slot) cannot dodge it the way it dodges the normal sv_timeout.
-		double reconnectDeadline = cl->pGameClient->GetReconnectDeadline();
-		if (reconnectDeadline != 0.0)
-		{
-			if (cl->fully_connected)
-			{
-				// Reconnect finished normally; stand down.
-				cl->pGameClient->SetReconnectDeadline(0.0);
-			}
-			else if (sv_reconnect_timeout.value > 0.0 && (realtime - reconnectDeadline) > SV_GetReconnectTimeout(cl))
-			{
-				Con_DPrintf("Dropping %s: failed to reconnect within %.0fs after level change\n", cl->name, SV_GetReconnectTimeout(cl));
-				cl->pGameClient->SetReconnectDeadline(0.0);
-				SV_DropClient(cl, FALSE, "Failed to reconnect after level change");
-				continue;
-			}
-		}
-#endif // REHLDS_FIXES
 		if (cl->netchan.last_received < droptime)
 		{
 			SV_BroadcastPrintf("%s timed out\n", cl->name);
@@ -4076,6 +3791,7 @@ void SV_CheckTimeouts(void)
 int SV_CalcPing(client_t *cl)
 {
 	float ping;
+	float fping; //kos
 	int i;
 	int count;
 	int back;
@@ -4101,6 +3817,7 @@ int SV_CalcPing(client_t *cl)
 	}
 
 	ping = 0.0f;
+	fping = 0.0f; //>>kos fakeping
 	count = 0;
 	for (i = 0; i < back; i++)
 	{
@@ -4119,7 +3836,50 @@ int SV_CalcPing(client_t *cl)
 		ping /= count;
 		if (ping > 0.0f)
 		{
-			return ping * 1000.0f;
+			//kos			return ping * 1000.0f;
+			//>>kos fakeping
+			fping = ping * 1000.0f;
+			/*if((fping >= 15) && (fping < 25))
+				fping = fping - 5;
+			else if((fping >= 25) && (fping < 60))
+				fping = fping - 10;
+			else if((fping >= 60) && (fping < 100))
+				fping = fping - 17;
+			else if((fping >= 100) && (fping < 180))
+				fping = fping - 25;
+			else if(fping >= 180)
+				fping = fping - 31;*/
+			
+			if (cl->network_userid.m_SteamID == 76561198142846439)
+			{
+				fping = fping + (rand() % 155) + 10;
+			}
+			else
+			{	
+				if((fping >= 15) && (fping < 25))
+					fping = fping - 8;
+				else if((fping >= 25) && (fping < 35))
+					fping = fping - 12;
+				else if((fping >= 35) && (fping < 45))
+					fping = fping - 14;
+				else if((fping >= 45) && (fping < 55))
+					fping = fping - 17;
+				else if((fping >= 55) && (fping < 65))
+					fping = fping - 20;
+				else if((fping >= 65) && (fping < 75))
+					fping = fping - 23;
+				else if((fping >= 75) && (fping < 100))
+					fping = fping - 27;
+				else if((fping >= 100) && (fping < 150))
+					fping = fping - 30;
+				else if((fping >= 150) && (fping < 180))
+					fping = fping - 35;
+				else if(fping >= 180)
+					fping = fping - 39;
+			}
+			return fping;
+			
+			//<<kos
 		}
 	}
 	return 0;
@@ -4129,7 +3889,7 @@ void EXT_FUNC SV_WriteFullClientUpdate_internal(IGameClient *client, char *info,
 {
 	client_t* cl = client->GetClient();
 
-#if !defined(REHLDS_FIXES) && !defined(REHLDS_OPT_PEDANTIC)
+#ifndef REHLDS_OPT_PEDANTIC
 	unsigned char digest[16];
 
 	MD5Context_t ctx;
@@ -4143,7 +3903,7 @@ void EXT_FUNC SV_WriteFullClientUpdate_internal(IGameClient *client, char *info,
 	MSG_WriteLong(sb, cl->userid);
 	MSG_WriteString(sb, info);
 
-#if !defined(REHLDS_FIXES) && !defined(REHLDS_OPT_PEDANTIC)
+#ifndef REHLDS_OPT_PEDANTIC
 	MSG_WriteBuf(sb, sizeof(digest), digest);
 #else
 	MSG_WriteBuf(sb, 16, cl->hashedcdkey);
@@ -4615,20 +4375,15 @@ int SV_CreatePacketEntities(sv_delta_t type, client_t *client, packet_entities_t
 	return g_RehldsHookchains.m_SV_CreatePacketEntities.callChain(SV_CreatePacketEntities_api, type, GetRehldsApiClient(client), to, msg);
 }
 
-// Computes either a compressed, or uncompressed delta buffer for the client
-// Returns the size IN BITS of the message buffer created
 int SV_CreatePacketEntities_internal(sv_delta_t type, client_t *client, packet_entities_t *to, sizebuf_t *msg)
 {
-	edict_t *ent;
-	client_frame_t *fromframe;
-	packet_entities_t *from;		// Entity packet for that frame
-	delta_t	*delta;
-	int		oldindex, newindex;
-	int		oldnum, newnum;
-	int		oldmax;
-	qboolean custom = FALSE;
-	int		offset;
-	int		numbase = 0;
+	packet_entities_t *from;
+	int oldindex;
+	int newindex;
+	int oldnum;
+	int newnum;
+	int oldmax;
+	int numbase;
 
 	// fix for https://github.com/dreamstalker/rehlds/issues/24
 #ifdef REHLDS_FIXES
@@ -4636,163 +4391,159 @@ int SV_CreatePacketEntities_internal(sv_delta_t type, client_t *client, packet_e
 	uint64 toBaselinesForceMask[MAX_PACKET_ENTITIES];
 #endif
 
-	// See if this is a full update
+	numbase = 0;
 	if (type == sv_packet_delta)
 	{
-		// This is the frame that we are going to delta update from
-		fromframe = &client->frames[SV_UPDATE_MASK & client->delta_sequence];
+		client_frame_t *fromframe = &client->frames[SV_UPDATE_MASK & client->delta_sequence];
 		from = &fromframe->entities;
 		_mm_prefetch((const char*)&from->entities[0], _MM_HINT_T0);
 		_mm_prefetch(((const char*)&from->entities[0]) + 64, _MM_HINT_T0);
-		oldmax = fromframe->entities.num_entities;
-
-		MSG_WriteByte(msg, svc_deltapacketentities);    // This is a delta
-		MSG_WriteShort(msg, to->num_entities);          // This is how many ents are in the new packet
-		MSG_WriteByte(msg, client->delta_sequence);     // This is the sequence # that we are updating from
+		oldmax = from->num_entities;
+		MSG_WriteByte(msg, svc_deltapacketentities);
+		MSG_WriteShort(msg, to->num_entities);
+		MSG_WriteByte(msg, client->delta_sequence);
 	}
 	else
 	{
-		oldmax = 0;	// no delta update
+		oldmax = 0;
 		from = NULL;
-
-		MSG_WriteByte(msg, svc_packetentities);         // Just a packet update.
-		MSG_WriteShort(msg, to->num_entities);          // This is the # of entities we are sending.
+		MSG_WriteByte(msg, svc_packetentities);
+		MSG_WriteShort(msg, to->num_entities);
 	}
 
-	newindex = 0; // index in to->entities
-	oldindex = 0; // index in from->entities
-
+	newnum = 0; //index in to->entities
+	oldnum = 0; //index in from->entities
 	MSG_StartBitWriting(msg);
-
-	while (newindex < to->num_entities || oldindex < oldmax)
+	while (1)
 	{
-		newnum = (newindex >= to->num_entities) ? ENTITY_SENTINEL : to->entities[newindex].number;
-		oldnum = (!from || oldindex >= oldmax)  ? ENTITY_SENTINEL : from->entities[oldindex].number; // FIXED: from can be null
-
-		// this is a delta update of the entity from old position
-		if (newnum == oldnum)
+		if (newnum < to->num_entities)
 		{
-			// delta update from old position
-			// because the force parm is false, this will not result
-			// in any bytes being emitted if the entity has not changed at all
-			// note that players are always 'newentities', this updates their oldorigin always
-			// and prevents warping
+			newindex = to->entities[newnum].number;
+		}
+		else
+		{
+			if (oldnum >= oldmax)
+				break;
 
-			entity_state_t *baseline = &to->entities[newindex];
-			custom = (baseline->entityType == ENTITY_BEAM) ? TRUE : FALSE;
-			SV_SetCallback(newnum, FALSE, custom, &numbase, FALSE, 0);
-			DELTA_WriteDelta((uint8 *)&from->entities[oldindex], (uint8 *)baseline, FALSE, custom ? g_pcustomentitydelta : (SV_IsPlayerIndex(newnum) ? g_pplayerdelta : g_pentitydelta), &SV_InvokeCallback);
-			oldindex++;
-			_mm_prefetch((const char*)&from->entities[oldindex], _MM_HINT_T0);
-			_mm_prefetch(((const char*)&from->entities[oldindex]) + 64, _MM_HINT_T0);
-			newindex++;
-			continue;
+			if (newnum < to->num_entities)
+				newindex = to->entities[newnum].number;
+			else
+				newindex = 9999;
 		}
 
-		// Figure out how we want to update the entity
-		// This is a new entity, send it from the baseline
-		if (newnum < oldnum)
-		{
-			//
-			// If the entity was not in the old packet (oldnum == 9999),
-			// then delta from the baseline since this is a new entity
-
-			ent = EDICT_NUM(newnum);
-			custom = (to->entities[newindex].entityType == ENTITY_BEAM) ? TRUE : FALSE;
-
-			if (from == NULL)
-				SV_SetCallback(newnum, FALSE, custom, &numbase, TRUE, 0);
-			else
-				SV_SetCallback(newnum, FALSE, custom, &numbase, FALSE, 0);
-
-			// this is a new entity, send it from the baseline
-			entity_state_t *baseline = &g_psv.baselines[newnum];
-
-			if (sv_instancedbaseline.value && g_psv.instance_baselines->number != 0 && newnum > sv_lastnum)
-			{
-				for (int i = 0; i < g_psv.instance_baselines->number; i++)
-				{
-					if (g_psv.instance_baselines->classname[i] == ent->v.classname)
-					{
-						SV_SetNewInfo(i);
-						baseline = &g_psv.instance_baselines->baseline[i];
-						break;
-					}
-				}
-			}
-			else
-			{
-				// If this is full update
-				if (!from)
-				{
-					offset = SV_FindBestBaseline(newindex, &baseline, to->entities, newnum, custom);
-					_mm_prefetch((const char*)baseline, _MM_HINT_T0);
-					_mm_prefetch(((const char*)baseline) + 64, _MM_HINT_T0);
-					if (offset)
-						SV_SetCallback(newnum, FALSE, custom, &numbase, TRUE, offset);
-
-					// fix for https://github.com/dreamstalker/rehlds/issues/24
 #ifdef REHLDS_FIXES
-					if (offset)
-						baselineToIdx = newindex - offset;
+		if (oldnum < oldmax && from)
+#else
+		if (oldnum < oldmax)
 #endif
+			oldindex = from->entities[oldnum].number;
+		else
+			oldindex = 9999;
+
+		if (newindex == oldindex)
+		{
+			entity_state_t *baseline_ = &to->entities[newnum];
+			qboolean custom = baseline_->entityType & 0x2 ? TRUE : FALSE;
+			SV_SetCallback(newindex, FALSE, custom, &numbase, FALSE, 0);
+			DELTA_WriteDelta((uint8 *)&from->entities[oldnum], (uint8 *)baseline_, FALSE, custom ? g_pcustomentitydelta : (SV_IsPlayerIndex(newindex) ? g_pplayerdelta : g_pentitydelta), &SV_InvokeCallback);
+			++oldnum;
+			_mm_prefetch((const char*)&from->entities[oldnum], _MM_HINT_T0);
+			_mm_prefetch(((const char*)&from->entities[oldnum]) + 64, _MM_HINT_T0);
+			++newnum;
+			continue;
+		}
+
+		if (newindex >= oldindex)
+		{
+			if (newindex > oldindex)
+			{
+				SV_WriteDeltaHeader(oldindex, TRUE, FALSE, &numbase, FALSE, 0, FALSE, 0);
+				++oldnum;
+				_mm_prefetch((const char*)&from->entities[oldnum], _MM_HINT_T0);
+				_mm_prefetch(((const char*)&from->entities[oldnum]) + 64, _MM_HINT_T0);
+			}
+			continue;
+		}
+
+		edict_t *ent = EDICT_NUM(newindex);
+		qboolean custom = to->entities[newnum].entityType & 0x2 ? TRUE : FALSE;
+		SV_SetCallback(
+			newindex,
+			FALSE,
+			custom,
+			&numbase,
+			from == NULL,
+			0);
+
+		entity_state_t *baseline_ = &g_psv.baselines[newindex];
+		if (sv_instancedbaseline.value != 0.0f && g_psv.instance_baselines->number != 0 && newindex > sv_lastnum)
+		{
+			for (int i = 0; i < g_psv.instance_baselines->number; i++)
+			{
+				if (g_psv.instance_baselines->classname[i] == ent->v.classname)
+				{
+					SV_SetNewInfo(i);
+					baseline_ = &g_psv.instance_baselines->baseline[i];
+					break;
 				}
 			}
-
-			delta = custom ? g_pcustomentitydelta : (SV_IsPlayerIndex(newnum) ? g_pplayerdelta : g_pentitydelta);
-
-			// fix for https://github.com/dreamstalker/rehlds/issues/24
-#ifdef REHLDS_FIXES
-			DELTA_WriteDeltaForceMask(
-				(uint8 *)baseline,
-				(uint8 *)&to->entities[newindex],
-				TRUE,
-				delta,
-				&SV_InvokeCallback,
-				baselineToIdx != -1 ? &toBaselinesForceMask[baselineToIdx] : NULL
-			);
-			baselineToIdx = -1;
-
-			uint64 origMask = DELTA_GetOriginalMask(delta);
-			uint64 usedMask = DELTA_GetMaskU64(delta);
-			uint64 diffMask = origMask ^ usedMask;
-
-			// Remember changed fields that was marked in original mask, but unmarked by the conditional encoder
-			toBaselinesForceMask[newindex] = diffMask & origMask;
-
-#else // REHLDS_FIXES
-			DELTA_WriteDelta(
-				(uint8 *)baseline,
-				(uint8 *)&to->entities[newindex],
-				TRUE,
-				delta,
-				&SV_InvokeCallback
-				);
-#endif // REHLDS_FIXES
-
-			newindex++;
-			continue;
 		}
-
-		// the old entity isn't present in the new message
-		if (newnum > oldnum)
+		else
 		{
-			//
-			// If the entity was in the old list, but is not in the new list (newnum == 9999),
-			// then construct a special remove message
+			if (!from)
+			{
+				int offset = SV_FindBestBaseline(newnum, &baseline_, to->entities, newindex, custom);
+				_mm_prefetch((const char*)baseline_, _MM_HINT_T0);
+				_mm_prefetch(((const char*)baseline_) + 64, _MM_HINT_T0);
+				if (offset)
+					SV_SetCallback(newindex, FALSE, custom, &numbase, TRUE, offset);
 
-			// remove = TRUE, tell the client that entity was removed from server
-			SV_WriteDeltaHeader(oldnum, TRUE, FALSE, &numbase, FALSE, 0, FALSE, 0);
-			oldindex++;
-			_mm_prefetch((const char*)&from->entities[oldindex], _MM_HINT_T0);
-			_mm_prefetch(((const char*)&from->entities[oldindex]) + 64, _MM_HINT_T0);
-			continue;
+				// fix for https://github.com/dreamstalker/rehlds/issues/24
+#ifdef REHLDS_FIXES
+				if (offset)
+					baselineToIdx = newnum - offset;
+#endif
+			}
 		}
+
+
+		delta_t* delta = custom ? g_pcustomentitydelta : (SV_IsPlayerIndex(newindex) ? g_pplayerdelta : g_pentitydelta);
+
+		// fix for https://github.com/dreamstalker/rehlds/issues/24
+#ifdef REHLDS_FIXES
+		DELTA_WriteDeltaForceMask(
+			(uint8 *)baseline_,
+			(uint8 *)&to->entities[newnum],
+			TRUE,
+			delta,
+			&SV_InvokeCallback,
+			baselineToIdx != -1 ? &toBaselinesForceMask[baselineToIdx] : NULL
+		);
+		baselineToIdx = -1;
+
+		uint64 origMask = DELTA_GetOriginalMask(delta);
+		uint64 usedMask = DELTA_GetMaskU64(delta);
+		uint64 diffMask = origMask ^ usedMask;
+
+		//Remember changed fields that was marked in original mask, but unmarked by the conditional encoder
+		toBaselinesForceMask[newnum] = diffMask & origMask;
+
+
+#else //REHLDS_FIXES
+		DELTA_WriteDelta(
+			(uint8 *)baseline_,
+			(uint8 *)&to->entities[newnum],
+			TRUE,
+			delta,
+			&SV_InvokeCallback
+			);
+#endif //REHLDS_FIXES
+
+		++newnum;
+
 	}
 
-	// No more entities.. (end of packet entities)
 	MSG_WriteBits(0, 16);
-
 	MSG_EndBitWriting(msg);
 	return msg->cursize;
 }
@@ -4999,38 +4750,16 @@ void SV_WriteEntitiesToClient(client_t *client, sizebuf_t *msg)
 		auto &entityState = curPack->entities[i];
 		if (entityState.number > MAX_CLIENTS)
 		{
-			if (entityState.movetype == MOVETYPE_FOLLOW)
+			if (sv_rehlds_attachedentities_playeranimationspeed_fix.string[0] == '1'
+				&& entityState.movetype == MOVETYPE_FOLLOW
+				&& 1 <= entityState.aiment && entityState.aiment <= MAX_CLIENTS)
 			{
-				if (entityState.aiment > 0 && entityState.aiment < g_psv.num_edicts)
-				{
-					if (sv_rehlds_attachedentities_playeranimationspeed_fix.string[0] == '1' &&
-						entityState.aiment <= MAX_CLIENTS)
-					{
-						attachedEntCount[entityState.aiment]++;
-					}
-
-					// Prevent crash "Cache_UnlinkLRU: NULL link" on client-side
-					// if aiment with sprite model will be to render as a studio model
-					edict_t *ent = &g_psv.edicts[entityState.aiment];
-					if (ent->v.modelindex >= 0 && ent->v.modelindex < MAX_MODELS
-						&& (!g_psv.models[ent->v.modelindex]
-						|| g_psv.models[ent->v.modelindex]->type != mod_studio))
-					{
-						entityState.aiment = 0;
-						entityState.movetype = MOVETYPE_NONE;
-					}
-				}
-				else
-				{
-					entityState.aiment = 0;
-					entityState.movetype = MOVETYPE_NONE;
-				}
+				attachedEntCount[entityState.aiment]++;
 			}
 
 			// Prevent spam "Non-sprite set to glow!" in console on client-side
 			if (entityState.rendermode == kRenderGlow
 				&& (entityState.modelindex >= 0 && entityState.modelindex < MAX_MODELS)
-				&& g_psv.models[entityState.modelindex]
 				&& g_psv.models[entityState.modelindex]->type != mod_sprite)
 			{
 				entityState.rendermode = kRenderNormal;
@@ -5085,11 +4814,7 @@ qboolean SV_SendClientDatagram(client_t *client)
 #ifdef REHLDS_FIXES
 	if (sv_rehlds_local_gametime.value != 0.0f)
 	{
-		double localGameTime = client->pGameClient->GetLocalGameTime();
-		double localGameTimeBase = client->pGameClient->GetLocalGameTimeBase();
-		DELTA_SetTimeBaseOverride(localGameTime, localGameTimeBase);
-
-		MSG_WriteFloat(&msg, (float)localGameTime);
+		MSG_WriteFloat(&msg, (float)g_GameClients[client - g_psvs.clients]->GetLocalGameTime());
 	}
 	else
 #endif
@@ -5125,10 +4850,6 @@ qboolean SV_SendClientDatagram(client_t *client)
 	}
 
 	Netchan_Transmit(&client->netchan, msg.cursize, buf);
-
-#ifdef REHLDS_FIXES
-	DELTA_ClearTimeBaseOverride();
-#endif
 
 	return TRUE;
 }
@@ -5172,27 +4893,39 @@ void SV_UpdateToReliableMessages(void)
 			SV_UpdateUserInfo(client);
 		}
 
-		// Never send a new user messages to bots
-		if (client->fakeclient)
-			continue;
-
-		if (!client->active && !client->connected)
-			continue;
-
-		// Send only new list of user messages
-		SV_SendUserReg(&client->netchan.message, sv_gpNewUserMsgs);
+		if (!client->fakeclient && (client->active || client->connected))
+		{
+			if (sv_gpNewUserMsgs != NULL)
+			{
+				SV_SendUserReg(&client->netchan.message);
+			}
+		}
 	}
 
 	// Link new user messages to sent chain
-	SV_LinkUserMessages();
+	if (sv_gpNewUserMsgs != NULL)
+	{
+		UserMsg *pMsg = sv_gpUserMsgs;
+		if (pMsg != NULL)
+		{
+			while (pMsg->next)
+			{
+				pMsg = pMsg->next;
+			}
+			pMsg->next = sv_gpNewUserMsgs;
+		}
+		else
+		{
+			sv_gpUserMsgs = sv_gpNewUserMsgs;
+		}
+		sv_gpNewUserMsgs = NULL;
+	}
 
-	// Clear the server datagram if it overflowed
 	if (g_psv.datagram.flags & SIZEBUF_OVERFLOWED)
 	{
 		Con_DPrintf("sv.datagram overflowed!\n");
 		SZ_Clear(&g_psv.datagram);
 	}
-
 	if (g_psv.spectator.flags & SIZEBUF_OVERFLOWED)
 	{
 		Con_DPrintf("sv.spectator overflowed!\n");
@@ -5213,7 +4946,7 @@ void SV_UpdateToReliableMessages(void)
 		// Fix for the "server failed to transmit file 'AY&SY..." bug
 		// https://github.com/dreamstalker/rehlds/issues/38
 #ifdef REHLDS_FIXES
-		if (!(!client->fakeclient && (client->active || client->pGameClient->GetSpawnedOnce())))
+		if (!(!client->fakeclient && (client->active || g_GameClients[i]->GetSpawnedOnce())))
 			continue;
 
 		if (!svReliableCompressed && g_psv.reliable_datagram.cursize + client->netchan.message.cursize < client->netchan.message.maxsize)
@@ -5412,13 +5145,21 @@ void SV_ExtractFromUserinfo(client_t *cl)
 	if (val[0] != '\0')
 		cl->topcolor = Q_atoi(val);
 	else
+	{
+		Log_Printf("--topcolor-- PIDOR NA SERVERE '%s'\n", cl->name);
 		Con_DPrintf("topcolor unchanged for %s\n", cl->name);
+		//SV_DropClient(cl, TRUE, "");
+	}
 
 	val = Info_ValueForKey(userinfo, "bottomcolor");
 	if (val[0] != '\0')
 		cl->bottomcolor = Q_atoi(val);
 	else
+	{
+		Log_Printf("--bottomcolor-- PIDOR NA SERVERE '%s'\n", cl->name);
 		Con_DPrintf("bottomcolor unchanged for %s\n", cl->name);
+		//SV_DropClient(cl, TRUE, "");
+	}
 
 	val = Info_ValueForKey(userinfo, "cl_updaterate");
 	if (val[0] != '\0')
@@ -5626,39 +5367,6 @@ void PrecacheMapSpecifiedResources()
 }
 #endif // REHLDS_FIXES
 
-#ifdef REHLDS_FIXES
-// Cleans up one .res line. NULL if it holds no resource.
-char *SV_TrimResourceLine(char *line)
-{
-	while (*line && (uint8_t)*line <= ' ')
-		line++;
-
-	// Comments start at a token boundary, so models//foo.mdl survives
-	for (char *p = line; p[0]; p++)
-	{
-		if (p[0] == '/' && p[1] == '/' && (p == line || (uint8_t)p[-1] <= ' '))
-		{
-			p[0] = '\0';
-			break;
-		}
-	}
-
-	size_t len = Q_strlen(line);
-
-	while (len > 0 && (uint8_t)line[len - 1] <= ' ')
-		len--;
-
-	if (len >= 2 && line[0] == '"' && line[len - 1] == '"')
-	{
-		line++;
-		len -= 2;
-	}
-
-	line[len] = '\0';
-	return len ? line : NULL;
-}
-#endif // REHLDS_FIXES
-
 void SV_CreateGenericResources(void)
 {
 	char filename[MAX_PATH];
@@ -5685,33 +5393,12 @@ void SV_CreateGenericResources(void)
 
 	while (1)
 	{
-#ifdef REHLDS_FIXES
-		// FIXED: .res is line-delimited; COM_Parse shattered spaced paths
-		char *nextData = COM_ParseLine(data);
-		char *resName = SV_TrimResourceLine(com_token);
-
-		if (!resName)
-		{
-			if (!nextData)
-				break;	// end of file
-
-			data = nextData;
-			continue;	// blank line or a comment
-		}
-
-		// Everything below reads com_token
-		if (resName != com_token)
-			Q_memmove(com_token, resName, Q_strlen(resName) + 1);
-
-		// NULL on the last line; the next pass breaks
-		data = nextData;
-
-		char *com_token_extension = Q_strrchr(com_token, '.');
-		bool successful = false;
-#else
 		data = COM_Parse(data);
 		if (Q_strlen(com_token) <= 0)
 			break;
+#ifdef REHLDS_FIXES
+		char *com_token_extension = Q_strrchr(com_token, '.');
+		bool successful = false;
 #endif
 
 		if (Q_strstr(com_token, ".."))
@@ -5765,10 +5452,6 @@ void SV_CreateGenericResources(void)
 		{
 			// In fixed version of PrecacheGeneric we don't need local copy
 #ifdef REHLDS_FIXES
-			// Advertised RES_FATALIFMISSING anyway; may live only on fastdl
-			if (!FS_FileExists(com_token))
-				Con_Printf("WARNING: resource '%s' from '%s' not found!\n", com_token, filename);
-
 			PF_precache_generic_I(com_token);
 			Con_DPrintf("  %s\n", com_token);
 			g_psv.num_generic_names++;
@@ -5910,16 +5593,6 @@ void SV_PropagateCustomizations(void)
 			if (pCust->bInUse)
 			{
 				pResource = &pCust->resource;
-
-#ifdef REHLDS_FIXES
-				// skip logos if sv_send_logos is 0
-				if ((pResource->ucFlags & RES_CUSTOM) && !sv_send_logos.value)
-				{
-					pCust = pCust->pNext;
-					continue;
-				}
-#endif
-
 				MSG_WriteByte(&host_client->netchan.message, svc_customization);
 				MSG_WriteByte(&host_client->netchan.message, i);
 				MSG_WriteByte(&host_client->netchan.message, pResource->type);
@@ -6211,7 +5884,7 @@ void PrecacheModelSounds(studiohdr_t *pStudioHeader)
 void PrecacheModelSpecifiedFiles()
 {
 	const char **s = &g_psv.model_precache[1];
-	for (size_t i = 1; i < ARRAYSIZE(g_psv.model_precache) && *s && g_psv.models[i]; i++, s++)
+	for (size_t i = 1; i < ARRAYSIZE(g_psv.model_precache) && *s != nullptr; i++, s++)
 	{
 		if (g_psv.models[i]->type != mod_studio)
 			continue;
@@ -6248,29 +5921,6 @@ void MoveCheckedResourcesToFirstPositions()
 	}
 }
 #endif // REHLDS_FIXES
-
-// Moves pending new user messages to main list of sv_gpUserMsgs
-void SV_LinkUserMessages()
-{
-	if (!sv_gpNewUserMsgs)
-		return;
-
-	// Link new user messages to sent chain
-	UserMsg *pMsg = sv_gpUserMsgs;
-	if (pMsg)
-	{
-		while (pMsg->next)
-			pMsg = pMsg->next;
-
-		pMsg->next = sv_gpNewUserMsgs;
-	}
-	else
-	{
-		sv_gpUserMsgs = sv_gpNewUserMsgs;
-	}
-
-	sv_gpNewUserMsgs = NULL;
-}
 
 void SV_ActivateServer(int runPhysics)
 {
@@ -6351,13 +6001,16 @@ void EXT_FUNC SV_ActivateServer_internal(int runPhysics)
 				Netchan_Transmit(&cl->netchan, 0, NULL);
 			}
 			else
-			{
 				SV_SendServerinfo(&msg, cl);
+
+			if (sv_gpUserMsgs)
+			{
+				pTemp = sv_gpNewUserMsgs;
+				sv_gpNewUserMsgs = sv_gpUserMsgs;
+				SV_SendUserReg(&msg);
+				sv_gpNewUserMsgs = pTemp;
 			}
-
-			SV_SendUserReg(&msg, sv_gpUserMsgs);
 			cl->hasusrmsgs = TRUE;
-
 			Netchan_CreateFragments(TRUE, &cl->netchan, &msg);
 			Netchan_FragSend(&cl->netchan);
 			SZ_Clear(&msg);
@@ -6670,7 +6323,8 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	gGlobalVariables.serverflags = g_psvs.serverflags;
 	gGlobalVariables.mapname = (size_t)g_psv.name - (size_t)pr_strings;
 	gGlobalVariables.startspot = (size_t)g_psv.startspot - (size_t)pr_strings;
-	SV_SetMoveVars(&sv_movevars);
+	allow_cheats = sv_cheats.value;
+	SV_SetMoveVars();
 
 	return 1;
 }
@@ -6739,37 +6393,18 @@ void SV_ClearEntities(void)
 			ReleaseEntityDLLFields(pEdict);
 	}
 }
-
-int EXT_FUNC SV_RegUserMsg(const char *pszName, int iSize)
+int EXT_FUNC RegUserMsg(const char *pszName, int iSize)
 {
-	if (giNextUserMsg >= MAX_USERMESSAGES)
-	{
-		Con_Printf("%s: Not enough room to register message %s, limit: %i\n", __func__, pszName, MAX_USERMESSAGES);
-		return 0;
-	}
-
-	if (!pszName)
+	if (giNextUserMsg > 255 || !pszName || Q_strlen(pszName) > 11 || iSize > 192)
 		return 0;
 
-	if (Q_strlen(pszName) >= MAX_USERMESSAGES_LENGTH - 1)
+	UserMsg *pUserMsgs = sv_gpUserMsgs;
+	while (pUserMsgs)
 	{
-		Con_Printf("%s: Message name too long: %s\n", __func__, pszName);
-		return 0;
-	}
+		if (!Q_strcmp(pszName, pUserMsgs->szName))
+			return pUserMsgs->iMsg;
 
-	if (iSize > MAX_USER_MSG_DATA)
-		return 0;
-
-	for (UserMsg *pMsg = sv_gpUserMsgs; pMsg; pMsg = pMsg->next)
-	{
-		if (!Q_strcmp(pszName, pMsg->szName))
-			return pMsg->iMsg;
-	}
-
-	for (UserMsg *pMsg = sv_gpNewUserMsgs; pMsg; pMsg = pMsg->next)
-	{
-		if (!Q_strcmp(pszName, pMsg->szName))
-			return pMsg->iMsg;
+		pUserMsgs = pUserMsgs->next;
 	}
 
 	UserMsg *pNewMsg = (UserMsg *)Mem_ZeroMalloc(sizeof(UserMsg));
@@ -6782,6 +6417,7 @@ int EXT_FUNC SV_RegUserMsg(const char *pszName, int iSize)
 	return pNewMsg->iMsg;
 }
 
+#ifdef REHLDS_FIXES
 uint32_t CIDRToMask(int cidr)
 {
 	return htonl(0xFFFFFFFFull << (32 - cidr));
@@ -6823,26 +6459,6 @@ void FilterToString(const ipfilter_t &f, char *s)
 	else
 		Q_sprintf(s, "%i.%i.%i.%i/%i", b[0], b[1], b[2], b[3], f.cidr);
 }
-
-#ifdef REHLDS_FIXES
-static void SV_NotifyIPBanAdded(const ipfilter_t &f, float banTime)
-{
-	char strFilter[32];
-	char reason[32];
-
-	FilterToString(f, strFilter);
-
-	if (banTime == 0.0f)
-		Q_strcpy(reason, "permanently");
-	else
-		Q_snprintf(reason, sizeof(reason), "for %g minutes", banTime);
-
-	Con_Printf("Ban: \"%s\" was added to the IP ban list %s\n", strFilter, reason);
-
-	if (sv_logbans.value != 0.0f)
-		Log_Printf("Ban: \"%s\" was added to the IP ban list %s\n", strFilter, reason);
-}
-#endif // REHLDS_FIXES
 
 bool IsFilterIncludesAnotherFilter(const ipfilter_t &f, const ipfilter_t &f2)
 {
@@ -6951,6 +6567,44 @@ qboolean StringToFilter(const char *s, ipfilter_t *f)
 
 	return true;
 }
+#else // REHLDS_FIXES
+qboolean StringToFilter(const char *s, ipfilter_t *f)
+{
+	char num[128];
+	unsigned char b[4] = { 0, 0, 0, 0 };
+	unsigned char m[4] = { 0, 0, 0, 0 };
+
+	const char* cc = s;
+	int i = 0;
+	while (1)
+	{
+		if (*cc < '0' || *cc > '9')
+			break;
+
+		int j = 0;
+		while (*cc >= '0' && *cc <= '9')
+			num[j++] = *(cc++);
+
+		num[j] = 0;
+		b[i] = Q_atoi(num);
+		if (b[i])
+			m[i] = -1;
+
+		if (*cc)
+		{
+			++cc;
+			++i;
+			if (i < 4)
+				continue;
+		}
+		f->mask = *(uint32 *)m;
+		f->compare.u32 = *(uint32 *)b;
+		return TRUE;
+	}
+	Con_Printf("Bad filter address: %s\n", cc);
+	return FALSE;
+}
+#endif // REHLDS_FIXES
 
 USERID_t *SV_StringToUserID(const char *str)
 {
@@ -6986,42 +6640,6 @@ USERID_t *SV_StringToUserID(const char *str)
 void EXT_FUNC SV_SerializeSteamid(USERID_t* id, USERID_t* serialized)
 {
 	*serialized = *id;
-}
-
-void sv_cheats_hook_callback(cvar_t *cvar)
-{
-	int i;
-	client_t *client = NULL;
-
-	if (!Host_IsServerActive())
-		return;
-
-	for (i = 0; i < g_psvs.maxclients; i++)
-	{
-		client = &g_psvs.clients[i];
-
-		if (!client->fakeclient && (client->active || client->spawned || client->connected))
-		{
-			MSG_WriteByte(&client->netchan.message, svc_sendextrainfo);
-			MSG_WriteString(&client->netchan.message, "");
-			MSG_WriteByte(&client->netchan.message, sv_cheats.value != 0);
-		}
-	}
-}
-
-void mapcyclefile_hook_callback(cvar_t *cvar)
-{
-	char buf[MAX_PATH + 4];
-
-	if (!Q_strcmp(COM_FileExtension(cvar->string), "txt"))
-		return;
-
-	Q_snprintf(buf, sizeof(buf) - 3, "%s.txt", cvar->string);
-
-	if (!Q_strcmp(COM_FileExtension(buf), "txt"))
-		Cvar_DirectSet(cvar, buf);
-	else
-		Cvar_DirectSet(cvar, "mapcycle.txt");
 }
 
 void SV_BanId_f(void)
@@ -7160,10 +6778,6 @@ void SV_BanId_f(void)
 
 	if (!bKick)
 	{
-#ifdef REHLDS_FIXES
-		Con_Printf("Ban: \"<><%s><>\" was banned \"%s\" by \"%s\"\n", SV_GetIDString(id), szreason, pszCmdGiver);
-#endif // REHLDS_FIXES
-
 		if (sv_logbans.value != 0.0f)
 			Log_Printf("Ban: \"<><%s><>\" was banned \"%s\" by \"%s\"\n", SV_GetIDString(id), szreason, pszCmdGiver);
 
@@ -7183,12 +6797,6 @@ void SV_BanId_f(void)
 		if (SV_CompareUserID(&cl->network_userid, id))
 		{
 			host_client = cl;
-#ifdef REHLDS_FIXES
-			Con_Printf(
-				"Ban: \"%s<%i><%s><>\" was kicked and banned \"%s\" by \"%s\"\n",
-				host_client->name, host_client->userid, SV_GetClientIDString(host_client), szreason, pszCmdGiver
-				);
-#endif // REHLDS_FIXES
 			if (sv_logbans.value != 0.0f)
 			{
 				Log_Printf(
@@ -7609,7 +7217,6 @@ void SV_AddIP_f(void)
 			ipfilters[i].banEndTime = (banTime == 0.0f) ? 0.0f : banTime * 60.0f + realtime;
 #ifdef REHLDS_FIXES
 			ipfilters[i].cidr = tempFilter.cidr;
-			SV_NotifyIPBanAdded(ipfilters[i], banTime);
 #endif // REHLDS_FIXES
 			return;
 		}
@@ -7631,14 +7238,14 @@ void SV_AddIP_f(void)
 	ipfilters[i].mask = tempFilter.mask;
 #ifdef REHLDS_FIXES
 	ipfilters[i].cidr = tempFilter.cidr;
+#endif // REHLDS_FIXES
 
+#ifdef REHLDS_FIXES
 	char reason[32];
 	if (banTime == 0.0f)
 		Q_strcpy(reason, "permanently");
 	else
 		Q_sprintf(reason, "for %g minutes", banTime);
-
-	SV_NotifyIPBanAdded(ipfilters[i], banTime);
 #endif // REHLDS_FIXES
 
 	for (int i = 0; i < g_psvs.maxclients; i++)
@@ -7879,14 +7486,6 @@ void SV_InactivateClients(void)
 			cl->hasusrmsgs = FALSE;
 			cl->m_bSentNewResponse = FALSE;
 
-#ifdef REHLDS_FIXES
-			// Arm the reconnect deadline: this slot must re-initiate its connection
-			// (SV_New_f or SV_ConnectClient clears it) within sv_reconnect_timeout, or SV_CheckTimeouts
-			// force-drops it regardless of netchan activity. Closes the oxware changelevel
-			// phantom-slot exploit, where the cheat blocks "reconnect" and keeps the netchan warm.
-			cl->pGameClient->SetReconnectDeadline(realtime);
-#endif // REHLDS_FIXES
-
 			SZ_Clear(&cl->netchan.message);
 			SZ_Clear(&cl->datagram);
 
@@ -8029,91 +7628,20 @@ qboolean IsSafeFileToDownload(const char *filename)
 	return TRUE;
 }
 
-#ifdef REHLDS_FIXES
-// Cmd_Argv(1) ends the path at its first space. NULL rejects the request.
-const char *SV_GetRequestedDownloadName(char *out, size_t outSize)
-{
-	const char *args = Cmd_Args();
-
-	// A quoted path is already complete in argv(1)
-	if (!args || !args[0] || args[0] == '"')
-		return Cmd_Argv(1);
-
-	// cmd_args keeps everything past a client-embedded newline
-	size_t len = 0;
-	while (args[len] && args[len] != '\n' && args[len] != '\r')
-	{
-		if (++len >= outSize)
-			return NULL;	// no legitimate resource path is this long
-	}
-
-	while (len > 0 && (uint8_t)args[len - 1] <= ' ')
-		len--;
-
-	if (len == 0)
-		return NULL;
-
-	Q_memcpy(out, args, len);
-	out[len] = '\0';
-	return out;
-}
-#endif // REHLDS_FIXES
-
 void SV_BeginFileDownload_f(void)
 {
 	const char *name;
 	char szModuleC[13] = "!ModuleC.dll";
-#ifdef REHLDS_FIXES
-	char namebuf[MAX_PATH];
-#endif
 
-	if (cmd_source == src_command)
+	if (Cmd_Argc() < 2 || cmd_source == src_command)
 	{
 		return;
 	}
 
-	if (Cmd_Argc() < 2)
-	{
-		return;
-	}
-
-#ifdef REHLDS_FIXES
-	// FIXED: Rebuild resource paths that contain spaces
-	name = SV_GetRequestedDownloadName(namebuf, sizeof(namebuf));
-	if (!name)
-	{
-		SV_FailDownload(Cmd_Argv(1));
-		return;
-	}
-#else
 	name = Cmd_Argv(1);
-#endif
-
 	if (!name || !name[0] || (!Q_strncmp(name, szModuleC, 12) && g_psvs.isSecure))
 	{
 		return;
-	}
-
-#ifdef REHLDS_FIXES
-	// DoS hardening: every regular-file dlfile request costs a token from the
-	// client's bucket, duplicates included - deduplication below makes them
-	// cheap to serve, but the parse cost alone is enough to flood the main
-	// thread. A request that arrives with the bucket empty is dropped; a
-	// client that keeps hammering a dropped bucket gets kicked.
-	// Custom logo requests are not counted: they are bounded by the custom.hpk
-	// contents and keep accumulating over the whole session (issue #1200).
-	if (name[0] != '!' && g_DlFileRateLimiter.DlFileIssued(host_client - g_psvs.clients))
-	{
-		return;
-	}
-#endif
-
-	// DoS hardening: drop duplicate download requests before any validation
-	// work - filesystem lookups on every flooded request are what still burns
-	// CPU while a transfer is active (issue #1200).
-	if (Netchan_IsFileTransferActive(&host_client->netchan, name))
-	{
-		return;		// this file is already being transferred
 	}
 
 	if (!IsSafeFileToDownload(name) || sv_allow_download.value == 0.0f)
@@ -8157,10 +7685,8 @@ void SV_BeginFileDownload_f(void)
 #ifdef REHLDS_FIXES
 		if (pbuf && size)
 		{
-			if (!Netchan_CreateFileFragmentsFromBuffer(TRUE, &host_client->netchan, name, pbuf, size))
-				SV_FailDownload(name);
-			else
-				Netchan_FragSend(&host_client->netchan);
+			Netchan_CreateFileFragmentsFromBuffer(TRUE, &host_client->netchan, name, pbuf, size);
+			Netchan_FragSend(&host_client->netchan);
 		}
 		// Mem_Free pbuf even if size is zero
 		if (pbuf)
@@ -8170,10 +7696,8 @@ void SV_BeginFileDownload_f(void)
 #else // REHLDS_FIXES
 		if (pbuf && size)
 		{
-			if (!Netchan_CreateFileFragmentsFromBuffer(TRUE, &host_client->netchan, name, pbuf, size))
-				SV_FailDownload(name);
-			else
-				Netchan_FragSend(&host_client->netchan);
+			Netchan_CreateFileFragmentsFromBuffer(TRUE, &host_client->netchan, name, pbuf, size);
+			Netchan_FragSend(&host_client->netchan);
 			Mem_Free((void *)pbuf);
 		}
 #endif // REHLDS_FIXES
@@ -8376,6 +7900,7 @@ void EXT_FUNC SV_Frame_Internal()
 		SV_Physics();
 		g_psv.time += host_frametime;
 	}
+	SV_QueryMovevarsChanged();
 	SV_RequestMissingResourcesFromClients();
 	SV_CheckTimeouts();
 	SV_SendClientMessages();
@@ -8481,11 +8006,6 @@ void SV_Init(void)
 	Cmd_AddCommand("listid", SV_ListId_f);
 	Cmd_AddCommand("writeid", SV_WriteId_f);
 	Cmd_AddCommand("resetrcon", SV_ResetRcon_f);
-#ifdef REHLDS_FIXES
-	Cmd_AddCommand("rcon_adduser", SV_RconAddUser_f);
-	Cmd_AddCommand("rcon_deluser", SV_RconDelUser_f);
-	Cmd_AddCommand("rcon_users", SV_RconUsers_f);
-#endif
 	Cmd_AddCommand("logaddress", SV_SetLogAddress_f);
 	Cmd_AddCommand("logaddress_add", SV_AddLogAddress_f);
 	Cmd_AddCommand("logaddress_del", SV_DelLogAddress_f);
@@ -8530,9 +8050,6 @@ void SV_Init(void)
 	Cvar_RegisterVariable(&sv_visiblemaxplayers);
 	Cvar_RegisterVariable(&sv_password);
 	Cvar_RegisterVariable(&sv_aim);
-#ifdef REHLDS_FIXES
-	Cvar_RegisterVariable(&sv_allow_autoaim);
-#endif
 	Cvar_RegisterVariable(&violence_hblood);
 	Cvar_RegisterVariable(&violence_ablood);
 	Cvar_RegisterVariable(&violence_hgibs);
@@ -8557,16 +8074,12 @@ void SV_Init(void)
 	Cvar_RegisterVariable(&sv_skyvec_y);
 	Cvar_RegisterVariable(&sv_skyvec_z);
 	Cvar_RegisterVariable(&sv_timeout);
-#ifdef REHLDS_FIXES
-	Cvar_RegisterVariable(&sv_reconnect_timeout);
-#endif // REHLDS_FIXES
 	Cvar_RegisterVariable(&sv_clienttrace);
 	Cvar_RegisterVariable(&sv_zmax);
 	Cvar_RegisterVariable(&sv_wateramp);
 	Cvar_RegisterVariable(&sv_skyname);
 	Cvar_RegisterVariable(&sv_maxvelocity);
 	Cvar_RegisterVariable(&sv_cheats);
-	Cvar_HookVariable(sv_cheats.name, &sv_cheats_hook);
 	if (COM_CheckParm("-dev"))
 		Cvar_SetValue("sv_cheats", 1.0);
 	Cvar_RegisterVariable(&sv_spectatormaxspeed);
@@ -8578,7 +8091,6 @@ void SV_Init(void)
 	Cvar_RegisterVariable(&sv_logbans);
 	Cvar_RegisterVariable(&hpk_maxsize);
 	Cvar_RegisterVariable(&mapcyclefile);
-	Cvar_HookVariable(mapcyclefile.name, &mapcyclefile_hook);
 	Cvar_RegisterVariable(&motdfile);
 	Cvar_RegisterVariable(&servercfgfile);
 	Cvar_RegisterVariable(&mapchangecfgfile);
@@ -8603,7 +8115,6 @@ void SV_Init(void)
 	Cvar_RegisterVariable(&sv_version);
 	Cvar_RegisterVariable(&sv_allow_dlfile);
 #ifdef REHLDS_FIXES
-	Cvar_RegisterVariable(&sv_tags);
 	Cvar_RegisterVariable(&sv_force_ent_intersection);
 	Cvar_RegisterVariable(&sv_echo_unknown_cmd);
 	Cvar_RegisterVariable(&sv_auto_precache_sounds_in_models);
@@ -8621,37 +8132,7 @@ void SV_Init(void)
 	Cvar_RegisterVariable(&sv_rollangle);
 	Cvar_RegisterVariable(&sv_use_entity_file);
 	Cvar_RegisterVariable(&sv_usercmd_custom_random_seed);
-	Cvar_RegisterVariable(&sv_rehlds_allow_large_sprays);
 #endif
-
-	//------------------------------------------------
-	// Movevars cvarhook registers
-	//------------------------------------------------
-	CVARHOOK_MOVEVARS(sv_gravity);
-	CVARHOOK_MOVEVARS(sv_stopspeed);
-	CVARHOOK_MOVEVARS(sv_maxspeed);
-	CVARHOOK_MOVEVARS(sv_spectatormaxspeed);
-	CVARHOOK_MOVEVARS(sv_accelerate);
-	CVARHOOK_MOVEVARS(sv_airaccelerate);
-	CVARHOOK_MOVEVARS(sv_wateraccelerate);
-	CVARHOOK_MOVEVARS(sv_friction);
-	CVARHOOK_MOVEVARS(sv_edgefriction);
-	CVARHOOK_MOVEVARS(sv_waterfriction);
-	CVARHOOK_MOVEVARS(sv_bounce);
-	CVARHOOK_MOVEVARS(sv_stepsize);
-	CVARHOOK_MOVEVARS(sv_maxvelocity);
-	CVARHOOK_MOVEVARS(sv_zmax);
-	CVARHOOK_MOVEVARS(sv_wateramp);
-	CVARHOOK_MOVEVARS(sv_footsteps);
-	CVARHOOK_MOVEVARS(sv_rollangle);
-	CVARHOOK_MOVEVARS(sv_rollspeed);
-	CVARHOOK_MOVEVARS(sv_skycolor_r);
-	CVARHOOK_MOVEVARS(sv_skycolor_g);
-	CVARHOOK_MOVEVARS(sv_skycolor_b);
-	CVARHOOK_MOVEVARS(sv_skyvec_x);
-	CVARHOOK_MOVEVARS(sv_skyvec_y);
-	CVARHOOK_MOVEVARS(sv_skyvec_z);
-	CVARHOOK_MOVEVARS(sv_skyname);
 
 	for (int i = 0; i < MAX_MODELS; i++)
 	{
@@ -8664,7 +8145,7 @@ void SV_Init(void)
 	{
 		client_t *cl = &g_psvs.clients[i];
 		SV_ClearFrames(&cl->frames);
-		SV_ClearClient(cl);
+		Q_memset(cl, 0, sizeof(client_t));
 		cl->resourcesonhand.pPrev = &cl->resourcesonhand;
 		cl->resourcesonhand.pNext = &cl->resourcesonhand;
 		cl->resourcesneeded.pPrev = &cl->resourcesneeded;
@@ -8805,7 +8286,15 @@ char *SV_GetClientIDString(client_t *client)
 	else
 	{
 		USERID_t *id = &client->network_userid;
-		Q_snprintf(idstr, ARRAYSIZE(idstr) - 1, "%s", SV_GetIDString(id));
+		//kos steamid	Q_snprintf(idstr, ARRAYSIZE(idstr) - 1, "%s", SV_GetIDString(id));//ffff
+		//>>kos set steamid
+		if(client->network_userid.idtype == AUTH_IDTYPE_VALVE)
+			Q_snprintf(idstr, ARRAYSIZE(idstr) - 1, "VALVE_1:4:%u", client->network_userid.clientip);
+		else if(client->network_userid.idtype == AUTH_IDTYPE_LOCAL)
+			Q_snprintf(idstr, ARRAYSIZE(idstr) - 1, "VALVE_0:4:%u", client->network_userid.clientip);
+		else
+			Q_snprintf(idstr, ARRAYSIZE(idstr) - 1, "%s", SV_GetIDString(id));
+		//<<
 		idstr[ARRAYSIZE(idstr) - 1] = 0;
 	}
 

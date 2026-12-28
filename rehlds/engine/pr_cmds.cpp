@@ -42,7 +42,7 @@ vec_t gHullMaxs[4][3] = {
 		{ 16.0f,  16.0f,  18.0f },
 };
 
-unsigned char gMsgData[MAX_MSG_DATA];
+unsigned char gMsgData[512];
 
 edict_t *gMsgEntity;
 int gMsgDest;
@@ -1447,9 +1447,6 @@ int EXT_FUNC PF_precache_model_I_internal(const char *s)
 	{
 		for (int i = 0; i < MAX_MODELS; i++)
 		{
-			if (!g_psv.model_precache[i])
-				continue;
-
 			// use case-sensitive names to increase performance
 #ifdef REHLDS_FIXES
 			if (!Q_strcmp(g_psv.model_precache[i], s))
@@ -1548,7 +1545,7 @@ int EXT_FUNC PF_precache_generic_I_internal(const char *s)
 	{
 		for (int i = 0; i < MAX_GENERIC; i++)
 		{
-			if (g_psv.generic_precache[i] && !Q_stricmp(g_psv.generic_precache[i], s))
+			if (!Q_stricmp(g_psv.generic_precache[i], s))
 				return i;
 		}
 		Host_Error("%s: '%s' Precache can only be done in spawn functions", __func__, s);
@@ -1624,7 +1621,7 @@ void EXT_FUNC PF_SetKeyValue_I(char *infobuffer, const char *key, const char *va
 {
 	if (infobuffer == localinfo)
 	{
-		Info_SetValueForKey(infobuffer, key, value, MAX_LOCALINFO);
+		Info_SetValueForKey(infobuffer, key, value, MAX_INFO_STRING * 128);
 	}
 	else
 	{
@@ -1802,14 +1799,7 @@ void EXT_FUNC PF_aim_I(edict_t *ent, float speed, float *rgflReturn)
 	bestdir[1] = dir[1];
 	bestdir[2] = dir[2];
 	bestdir[0] = dir[0];
-	if (sv_allow_autoaim.value)
-	{
-		bestdist = sv_aim.value;
-	}
-	else
-	{
-		bestdist = 0.0f;
-	}
+	bestdist = sv_aim.value;
 
 	for (int i = 1; i < g_psv.num_edicts; i++)
 	{
@@ -1997,7 +1987,7 @@ edict_t *EXT_FUNC CreateFakeClient_internal(const char *netname)
 	if (fakeclient->frames)
 		SV_ClearFrames(&fakeclient->frames);
 
-	SV_ClearClient(fakeclient);
+	Q_memset(fakeclient, 0, sizeof(client_t));
 	fakeclient->resourcesneeded.pPrev = &fakeclient->resourcesneeded;
 	fakeclient->resourcesneeded.pNext = &fakeclient->resourcesneeded;
 	fakeclient->resourcesonhand.pPrev = &fakeclient->resourcesonhand;
@@ -2061,7 +2051,7 @@ void EXT_FUNC PF_RunPlayerMove_I(edict_t *fakeclient, const float *viewangles, f
 	cmd.msec = msec;
 
 	SV_PreRunCmd();
-	SV_RunCmd(&cmd, 0, FALSE);
+	SV_RunCmd(&cmd, 0);
 	Q_memcpy(&host_client->lastcmd, &cmd, sizeof(host_client->lastcmd));
 
 	sv_player = oldclient;
@@ -2124,7 +2114,7 @@ void EXT_FUNC PF_MessageBegin_I(int msg_dest, int msg_type, const float *pOrigin
 	if (msg_type == 0)
 		Sys_Error("%s: Tried to create a message with a bogus message type ( 0 )", __func__);
 
-	gMsgStarted = TRUE;
+	gMsgStarted = 1;
 	gMsgType = msg_type;
 	gMsgEntity = ed;
 	gMsgDest = msg_dest;
@@ -2146,103 +2136,12 @@ void EXT_FUNC PF_MessageBegin_I(int msg_dest, int msg_type, const float *pOrigin
 	gMsgBuffer.cursize = 0;
 }
 
-// Validates user message type and checks to see if it's variable length
-// Returns TRUE if variable length is correctly
-qboolean Mesage_CheckUserMessageLength(UserMsg *msg, sizebuf_t *buf)
-{
-	if (msg->iSize == -1)
-	{
-		// Limit packet sizes
-		if (buf->cursize > MAX_USER_MSG_DATA)
-			Host_Error("%s: Refusing to send user message %s of %i bytes to client, user message size limit is %i bytes\n", __func__, msg->szName, buf->cursize, MAX_USER_MSG_DATA);
-
-		return TRUE;
-	}
-	else if (msg->iSize != buf->cursize)
-	{
-#ifdef REHLDS_FIXES
-		// auto-padding for fixed-size UserMsg underflows
-		if (buf->cursize < msg->iSize)
-		{
-			AlertMessage(at_warning, "%s: User Msg '%s' underflow (%d/%d). Auto-padding with zeros.\n", __func__, msg->szName, buf->cursize, msg->iSize);
-
-			while (buf->cursize < msg->iSize)
-			{
-				if (buf->flags & SIZEBUF_OVERFLOWED)
-				{
-					Sys_Error("%s: Buffer overflow while padding User Msg '%s'\n", __func__, msg->szName);
-				}
-
-				MSG_WriteByte(buf, 0);
-			}
-
-			return FALSE;
-		}
-#endif // REHLDS_FIXES
-
-		Sys_Error("%s: User Msg '%s': %d bytes written, expected %d\n", __func__, msg->szName, buf->cursize, msg->iSize);
-	}
-
-	return FALSE;
-}
-
-void WriteMessageToBuffer(qboolean isVariableLengthMsg, sizebuf_t *buf)
-{
-	if (!buf->data)
-		return;
-
-	if ((gMsgDest == MSG_BROADCAST && !SZ_HasSpace(buf, gMsgBuffer.cursize)))
-		return;
-
-	// With `REHLDS_FIXES` enabled meaning of `svc_startofusermessages` changed a bit: now it is an id of the first user message
-#ifdef REHLDS_FIXES
-	if (gMsgType >= svc_startofusermessages)
-#else // REHLDS_FIXES
-	if (gMsgType > svc_startofusermessages)
-#endif // REHLDS_FIXES
-	{
-		if (gMsgDest == MSG_ONE || gMsgDest == MSG_ONE_UNRELIABLE)
-		{
-			int entnum = NUM_FOR_EDICT((const edict_t *)gMsgEntity);
-			if (entnum < 1 || entnum > g_psvs.maxclients)
-				Host_Error("%s: not a client", __func__);
-
-			client_t *client = &g_psvs.clients[entnum - 1];
-
-			// Never output to bots
-			if (client->fakeclient)
-				return;
-
-			if (!client->active && !client->spawned)
-				return;
-
-			// The client didn't receive list of user messages (svc_newusermsg)
-			if (!client->hasusrmsgs)
-				return;
-		}
-	}
-
-	// write the message type to the buffer
-	MSG_WriteByte(buf, gMsgType);
-
-	// If var-length user-message, record the data length
-	if (isVariableLengthMsg)
-	{
-		MSG_WriteByte(buf, gMsgBuffer.cursize);
-	}
-
-	// Dump buffered data into message stream
-	MSG_WriteBuf(buf, gMsgBuffer.cursize, gMsgBuffer.data);
-}
-
 void EXT_FUNC PF_MessageEnd_I(void)
 {
-	qboolean isVariableLengthMsg = FALSE;
-
+	qboolean MsgIsVarLength = 0;
 	if (!gMsgStarted)
 		Sys_Error("%s: called with no active message\n", __func__);
-
-	gMsgStarted = FALSE;
+	gMsgStarted = 0;
 
 	if (gMsgEntity && (gMsgEntity->v.flags & FL_FAKECLIENT))
 		return;
@@ -2274,63 +2173,70 @@ void EXT_FUNC PF_MessageEnd_I(void)
 			return;
 		}
 
-		isVariableLengthMsg = Mesage_CheckUserMessageLength(pUserMsg, &gMsgBuffer);
-
-#ifdef REHLDS_FIXES
-		// ensure that the new user message registered after the server spawn
-		// will be send before the main user message
-		if (g_psv.state == ss_active && sv_gpNewUserMsgs)
+		if (pUserMsg->iSize == -1)
 		{
-			// Send new user message to all connected clients
-			for (int i = 0; i < g_psvs.maxclients; i++)
-			{
-				client_t *client = &g_psvs.clients[i];
+			MsgIsVarLength = 1;
 
-				if (!client->edict)
-					continue;
-
-				// Never send a new user messages to bots
-				if (client->fakeclient)
-					continue;
-
-				if (!client->active && !client->connected)
-					continue;
-
-				// Send only new list of user messages
-				SV_SendUserReg(&client->netchan.message, sv_gpNewUserMsgs);
-			}
-
-			// Moves pending new user messages to main list of sv_gpUserMsgs
-			SV_LinkUserMessages();
+			// Limit packet sizes
+			if (gMsgBuffer.cursize > MAX_USER_MSG_DATA)
+				Host_Error("%s: Refusing to send user message %s of %i bytes to client, user message size limit is %i bytes\n", __func__, pUserMsg->szName, gMsgBuffer.cursize, MAX_USER_MSG_DATA);
 		}
-#endif
+		else
+		{
+			if (pUserMsg->iSize != gMsgBuffer.cursize)
+				Sys_Error("%s: User Msg '%s': %d bytes written, expected %d\n", __func__, pUserMsg->szName, gMsgBuffer.cursize, pUserMsg->iSize);
+		}
 	}
-
 #ifdef REHLDS_FIXES
+	auto writer = [MsgIsVarLength]
+#endif
+	{
+		sizebuf_t * pBuffer = WriteDest_Parm(gMsgDest);
+		if ((gMsgDest == MSG_BROADCAST && gMsgBuffer.cursize + pBuffer->cursize > pBuffer->maxsize) || !pBuffer->data)
+			return;
+
+// With `REHLDS_FIXES` enabled meaning of `svc_startofusermessages` changed a bit: now it is an id of the first user message
+#ifdef REHLDS_FIXES
+		if (gMsgType >= svc_startofusermessages && (gMsgDest == MSG_ONE || gMsgDest == MSG_ONE_UNRELIABLE))
+#else // REHLDS_FIXES
+		if (gMsgType > svc_startofusermessages && (gMsgDest == MSG_ONE || gMsgDest == MSG_ONE_UNRELIABLE))
+#endif // REHLDS_FIXES
+		{
+			int entnum = NUM_FOR_EDICT((const edict_t *)gMsgEntity);
+			if (entnum < 1 || entnum > g_psvs.maxclients)
+				Host_Error("%s: not a client", __func__);
+
+			client_t* client = &g_psvs.clients[entnum - 1];
+			if (client->fakeclient || !client->hasusrmsgs || (!client->active && !client->spawned))
+				return;
+		}
+
+		MSG_WriteByte(pBuffer, gMsgType);
+		if (MsgIsVarLength)
+			MSG_WriteByte(pBuffer, gMsgBuffer.cursize);
+		MSG_WriteBuf(pBuffer, gMsgBuffer.cursize, gMsgBuffer.data);
+	}
+#ifdef REHLDS_FIXES
+	;
+
 	if (gMsgDest == MSG_ALL)
 	{
 		gMsgDest = MSG_ONE;
-
 		for (int i = 0; i < g_psvs.maxclients; i++)
 		{
 			gMsgEntity = g_psvs.clients[i].edict;
-
-			if (!gMsgEntity)
+			if (gMsgEntity == nullptr)
 				continue;
-
 			if (FBitSet(gMsgEntity->v.flags, FL_FAKECLIENT))
 				continue;
-
-			sizebuf_t *pBuffer = WriteDest_Parm(gMsgDest);
-			WriteMessageToBuffer(isVariableLengthMsg, pBuffer);
+			writer();
 		}
 	}
 	else
-#endif
 	{
-		sizebuf_t *pBuffer = WriteDest_Parm(gMsgDest);
-		WriteMessageToBuffer(isVariableLengthMsg, pBuffer);
+		writer();
 	}
+#endif
 
 	switch (gMsgDest)
 	{
@@ -2359,7 +2265,6 @@ void EXT_FUNC PF_WriteByte_I(int iValue)
 {
 	if (!gMsgStarted)
 		Sys_Error("%s: called with no active message\n", __func__);
-
 	MSG_WriteByte(&gMsgBuffer, iValue);
 }
 

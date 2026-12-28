@@ -34,15 +34,11 @@ CGameClient::CGameClient(int id, client_t* cl)
 	: m_NetChan(&cl->netchan)
 #ifdef REHLDS_FIXES
 	, m_localGameTimeBase(0)
-	, m_reconnectDeadline(0)
 #endif
 {
 	m_Id = id;
 	m_pClient = cl;
 	m_bSpawnedOnce = false;
-	SetMoveVars({});
-
-	cl->pGameClient = this;
 }
 
 int EXT_FUNC CGameClient::GetId()
@@ -534,15 +530,6 @@ netchan_t* EXT_FUNC CNetChan::GetChan()
 	return m_pNetChan;
 }
 
-void CNetChan::Clear()
-{
-	for (int i = 0; i < MAX_STREAMS; i++)
-	{
-		for (int j = 0; j < NET_DECOMPRESS_MAX_TIMES; j++)
-			m_FragStats[i].decompress_failure_times[j] = 0;
-		m_FragStats[i].num_decompress_failures = 0;
-	}
-}
 
 
 int EXT_FUNC CRehldsServerStatic::GetMaxClients()
@@ -690,8 +677,11 @@ void EXT_FUNC CRehldsServerData::SetResourcesNum(int num) {
 }
 
 struct resource_s *EXT_FUNC CRehldsServerData::GetResource(int index) {
-	resource_t *resources = SV_GetResourceList();
-	return &resources[index];
+#ifdef REHLDS_FIXES
+	return &g_rehlds_sv.resources[index];
+#else // REHLDS_FIXES
+	return &g_psv.resourcelist[index];
+#endif // REHLDS_FIXES
 }
 
 bool EXT_FUNC CRehldsServerData::IsActive()

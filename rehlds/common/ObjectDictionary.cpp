@@ -195,7 +195,7 @@ bool ObjectDictionary::RemoveIndex(int index, bool freeObjectMemory)
 	CheckSize();
 	ClearCache();
 
-	return true;
+	return false;
 }
 
 bool ObjectDictionary::RemoveIndexRange(int minIndex, int maxIndex)
